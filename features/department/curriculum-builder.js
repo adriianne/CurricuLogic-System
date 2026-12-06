@@ -1122,11 +1122,6 @@ function refreshVersionStatus() {
    would be wrong, because a department may deliberately build one year at
    a time, and not every programme runs a summer term. */
 
-/* Advisory only. Read from the programme (program.target_units); 176 is the
-   BSIT figure, used when the programme is unknown. */
-const targetUnits = () =>
-    window.CurriculogicPrograms?.limitsOf(OPTS.programId).targetUnits ?? 176;
-
 /* Codes already in the chosen curriculum year. The database has a unique
    constraint on (prospectus_id, code), so a collision fails the whole
    insert with a raw Postgres message. Better to name the offending codes
@@ -1346,12 +1341,6 @@ function preflight(taken, others = [], elsewhere = []) {
                 warnings.push(`${YEARS[y]} ${TERMS[t].toLowerCase()} is ${u} units.`);
             }
         }
-    }
-
-    const total = scheduled().filter(r => r.code.trim())
-                             .reduce((a, r) => a + unitsOf(r), 0);
-    if (Math.abs(total - targetUnits()) > 20) {
-        warnings.push(`${total} units total, against the ${targetUnits()} expected for this programme's full curriculum.`);
     }
 
     for (const [type, label] of [['IT', 'IT'], ['FREE', 'free']]) {

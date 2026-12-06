@@ -55,6 +55,9 @@
             <a href="#schedule" data-view="schedule">
                 <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Schedule
             </a>
+            <a href="#offsem" data-view="offsem">
+                <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Off-sem sections
+            </a>
             <a href="#students" data-view="students">
                 <i class="fa-solid fa-users" aria-hidden="true"></i> Students
             </a>
@@ -576,14 +579,6 @@
                     <div class="card-body" id="sections-body"></div>
                 </section>
 
-                <section class="card" id="offsem-card">
-                    <div class="card-head">
-                        <span class="card-title">Off-semester sections</span>
-                        <span class="card-note">for a student who failed a subject of another semester</span>
-                    </div>
-                    <div class="card-body" id="offsem-body"></div>
-                </section>
-
                 <section class="card" id="build-card">
                     <div class="card-head">
                         <span class="card-title">Build schedule</span>
@@ -853,6 +848,21 @@
 
             <!-- Profile -->
 <!-- ============ STUDENTS (read-only) ============ -->
+            <section class="view view-wide" id="view-offsem" hidden>
+                <div class="page-head">
+                    <h1 class="page-title">Off-semester sections</h1>
+                    <p class="page-sub">
+                        Post a section of a subject from another semester in the current term, for a student who failed it or is behind.
+                    </p>
+                </div>
+                <section class="card" id="offsem-card">
+                    <div class="card-head">
+                        <span class="card-title">Add an off-semester section</span>
+                    </div>
+                    <div class="card-body" id="offsem-body"></div>
+                </section>
+            </section>
+
             <section class="view view-wide" id="view-students" hidden>
 
                 <div class="page-head">
@@ -945,6 +955,14 @@
                         </div>
                     </section>
                 </div>
+
+                <section class="card">
+                    <div class="card-head">
+                        <span class="card-title">Subject unlocks</span>
+                        <span class="card-note">Let this student take a subject without its prerequisite, this term only</span>
+                    </div>
+                    <div class="card-body" id="detail-unlock-body"></div>
+                </section>
 
                 <section class="card">
                     <div class="card-head">
@@ -1186,6 +1204,7 @@
 <script src="../../shared/js/records/gradefile.js"></script>
 <script src="../../shared/js/records/uploadprogress.js"></script>
 <script src="../../shared/engine/engine.js"></script>
+<script src="../../shared/js/enrolment/unlocks.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>
 <script src="../../shared/js/reports/reportfile.js"></script>

@@ -118,7 +118,6 @@ const VIEWS = {
     programs:  'Programs',
     students:  'Students',
     edplist:   'EDP student list',
-    offsem:    'Off-semester sections',
     backup:    'Backup',
     logs:      'System logs',
     profile:   'Profile',
@@ -165,7 +164,7 @@ function showView(name) {
     if (name === 'students') loadStudents();
     if (name === 'bulk')     initBulkUpload();
     if (name === 'edplist')  initEdpList();
-    if (name === 'offsem')   initOffsem();
+
     if (name === 'backup')   initBackup();
     if (name === 'logs')     initLogs();
 }
@@ -509,7 +508,7 @@ async function loadStaff(force = false) {
             .select('id, first_name, last_name, email, employee_id, department, program_id, is_approved, created_at'),
         supabase.from('department_staff')
             .select('id, first_name, last_name, email, employee_id, department, program_id, is_approved, created_at'),
-        supabase.from('program').select('id, code, name, college, max_units, max_units_graduating, target_units').order('code'),
+        supabase.from('program').select('id, code, name, college').order('code'),
         // Every programme a faculty member covers (db/107). Registrar and Department keep one.
         supabase.from('faculty_program').select('faculty_id, program_id'),
         // The same for a Registrar, with no college rule (db/110).
@@ -944,21 +943,11 @@ const ROLE_PILLS = {
     department: '<span class="pill waiting role-pill">Department</span>',
 };
 
-// Where each staff role's program_id (db/030) actually lives, and the
-// per-programme cap _provision_account enforces for new accounts of
-// that role. Students have no entry -- they are never capped.
-const ROLE_TABLE = {
-    faculty:    'faculty_staff',
-    registrar:  'registrar_staff',
-    department: 'department_staff',
-};
-const ROLE_LIMIT = { faculty: 10, registrar: 2, department: 1 };
-
 const STAFF_PAGE_SIZE = 20;
 let STAFF_PAGE = 1;
 
 /* Tick boxes in Staff management (db/129): the accounts the admin has ticked, one role at a time, kept across pages.
-   Only faculty and registrars can be ticked: a Department account stays per person (one account per programme). */
+   Only faculty and registrars can be ticked: a Department account is changed one person at a time. */
 const BULK_ROLES = ['faculty', 'registrar'];
 const STAFF_SEL = { role: null, ids: new Set() };
 
@@ -1096,7 +1085,7 @@ function renderStaff() {
 const MULTI_ROLES = {
     faculty:   { rpc: 'set_faculty_programs',   idArg: 'p_faculty_id',   table: 'faculty_staff',   oneCollege: true,  noun: 'faculty',   label: 'Faculty' },
     registrar: { rpc: 'set_registrar_programs', idArg: 'p_registrar_id', table: 'registrar_staff', oneCollege: false, noun: 'registrar', label: 'Registrar' },
-    // A dean: a Department account over related programmes (one college), 1 Department account per programme.
+    // A dean: a Department account over related programmes (one college).
     department: { rpc: 'set_department_programs', idArg: 'p_department_id', table: 'department_staff', oneCollege: true, noun: 'department', label: 'Department' },
 };
 
@@ -1138,44 +1127,8 @@ function staffProgramCell(s) {
         </div>`;
 }
 
-/* Department: one programme, moved with a plain update after the same cap check the account form uses
-   (1 department head per programme). Returns { ok, error } like saveStaffPrograms. */
-async function saveSingleProgram(staff, role, programId) {
-    if (programId === staff.program_id) return { ok: true };
-    const done = () => { staff.program_id = programId; renderStaff(); };
-
-    if (PREVIEW || !supabase) {
-        done();
-        showMsg('staff-msg', 'Programme updated (preview only, not saved).', 'success');
-        return { ok: true };
-    }
-
-    const table = ROLE_TABLE[role];
-    const limit = ROLE_LIMIT[role];
-    const { count, error: countError } = await supabase
-        .from(table).select('id', { count: 'exact', head: true })
-        .eq('program_id', programId).eq('is_approved', true).neq('id', staff.id);   // a stopped account holds no seat (db/130)
-    if (countError) {
-        console.warn('program count check failed:', countError.message);
-        return { ok: false, error: 'Could not check the programme cap. Please try again.' };
-    }
-    if ((count ?? 0) >= limit) {
-        const code = PROGRAMS.find(p => p.id === programId)?.code ?? 'This programme';
-        return { ok: false, error: `${code} already has the maximum of ${limit} ${role} account${limit === 1 ? '' : 's'}.` };
-    }
-
-    const { error } = await supabase.from(table).update({ program_id: programId }).eq('id', staff.id);
-    if (error) {
-        console.warn('staff program update failed:', error.message);
-        return { ok: false, error: 'Could not update the programme. Please try again.' };
-    }
-    done();
-    showMsg('staff-msg', 'Programme updated.', 'success');
-    return { ok: true };
-}
-
-/* Faculty and Registrar: the whole list is replaced through set_faculty_programs (db/107) or set_registrar_programs
-   (db/110), which check the per-programme cap (10 faculty, 2 registrars).
+/* The whole list is replaced through set_faculty_programs (db/107), set_registrar_programs (db/110) or
+   set_department_programs (db/114). There is no limit on accounts per programme (db/134).
    Returns { ok, error }. The dialog shows the error; the page shows the success line. */
 async function saveStaffPrograms(role, staffId, ids, main) {
     const cfg = MULTI_ROLES[role];
@@ -1183,7 +1136,6 @@ async function saveStaffPrograms(role, staffId, ids, main) {
     if (!staff) return { ok: false, error: 'That account is no longer in the list.' };
     if (!ids.length) return { ok: false, error: 'Choose at least one programme.' };
     const wantMain = ids.includes(main) ? main : ids[0];
-    if (cfg.single) return saveSingleProgram(staff, role, wantMain);
 
     const done = () => {
         staff.programs = [...ids];
@@ -1221,16 +1173,10 @@ async function saveStaffPrograms(role, staffId, ids, main) {
 }
 
 /* ---------- the programmes dialog (faculty, registrar and department) ----------
-   Tick every programme the person covers, grouped by college, and star the main one. A programme that already has its
-   full number of accounts (10 faculty, 2 registrars) is greyed out with "Full", so the cap is seen before saving, not
-   after. Faculty are limited to one college; a Registrar is not. */
+   Tick every programme the person covers, grouped by college, and star the main one. Faculty and Department are
+   limited to one college; a Registrar is not. */
 const PD = { staff: null, chosen: new Set(), main: null, start: '', search: '', busy: false };
 const pdOriginal = () => staffProgramIds(PD.staff);
-
-function pdCount(programId) {
-    // Only active accounts hold a seat: a stopped one has given it up (db/130), so it does not make a programme "Full".
-    return STAFF.filter(x => x.role === PD.staff.role && x.id !== PD.staff.id && x.is_approved === true && staffProgramIds(x).includes(programId)).length;
-}
 
 const collegeKey = (p) => String(p?.college ?? '').trim().toLowerCase();
 
@@ -1256,22 +1202,18 @@ function pdRender() {
         <div class="prog-dlg-group">${escapeHtml(c)}</div>
         ${rows.filter(p => (p.college || 'Other') === c).sort((x, y) => x.code.localeCompare(y.code)).map(p => {
             const on = PD.chosen.has(p.id);
-            const used = pdCount(p.id);
             const lock = MULTI_ROLES[PD.staff.role].oneCollege ? pdCollege() : null;
-            const cap = ROLE_LIMIT[PD.staff.role];
             const otherCollege = !on && lock !== null && collegeKey(p) !== lock;
-            const full = !on && !otherCollege && PD.staff.is_approved !== false && used >= cap;   // a stopped person takes no seat
             const isMain = on && PD.main === p.id;
             return `
-            <div class="prog-dlg-row${on ? ' is-on' : ''}${full || otherCollege ? ' is-full' : ''}">
+            <div class="prog-dlg-row${on ? ' is-on' : ''}${otherCollege ? ' is-full' : ''}">
                 <label class="prog-dlg-pick">
-                    <input type="checkbox" data-pd-pick="${p.id}" ${on ? 'checked' : ''} ${full || otherCollege ? 'disabled' : ''}>
+                    <input type="checkbox" data-pd-pick="${p.id}" ${on ? 'checked' : ''} ${otherCollege ? 'disabled' : ''}>
                     <span class="prog-dlg-code">${escapeHtml(p.code)}</span>
                     <span class="prog-dlg-name">${escapeHtml(p.name)}</span>
                 </label>
                 ${otherCollege ? '<span class="prog-dlg-full prog-dlg-other" title="Programmes covered together must be from one college">Different college</span>' : ''}
-                ${full ? `<span class="prog-dlg-full" title="${escapeHtml(p.code)} already has ${used} ${MULTI_ROLES[PD.staff.role].noun} account${used === 1 ? '' : 's'}">Full \u00b7 ${used} of ${cap}</span>` : ''}
-                ${on && !MULTI_ROLES[PD.staff.role].single ? `<button type="button" class="prog-dlg-star${isMain ? ' is-main' : ''}" data-pd-main="${p.id}"
+                ${on ? `<button type="button" class="prog-dlg-star${isMain ? ' is-main' : ''}" data-pd-main="${p.id}"
                         aria-pressed="${isMain}" title="${isMain ? 'Main programme' : 'Make this the main programme'}">
                         <i class="fa-${isMain ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i>${isMain ? ' Main' : ''}</button>` : ''}
             </div>`;
@@ -1297,7 +1239,7 @@ function openProgramDialog(staffId, role = 'faculty') {
     $('prog-dlg-title').textContent = 'Programmes for ' + (fullName(staff) || 'this account');
     $('prog-dlg-sub').textContent = [MULTI_ROLES[role].label, staff.employee_id].filter(Boolean).join(' \u00b7 ');
     $('prog-dlg-hint-text').textContent = role === 'department'
-        ? 'A Department account (a dean) can cover related programmes only: all from one college. Each programme has one Department account. To move to another college, untick everything first.'
+        ? 'A Department account (a dean) can cover related programmes only: all from one college. To move to another college, untick everything first.'
         : MULTI_ROLES[role].oneCollege
             ? 'An adviser can cover related programmes only: all from one college. To move to another college, untick everything first.'
             : 'A registrar can cover any programmes, from any college.';
@@ -1317,8 +1259,7 @@ $('prog-dlg-list')?.addEventListener('change', (e) => {
     const box = e.target.closest('[data-pd-pick]');
     if (!box) return;
     const id = Number(box.dataset.pdPick);
-    if (box.checked && MULTI_ROLES[PD.staff.role].single) { PD.chosen = new Set([id]); PD.main = id; }
-    else if (box.checked) { PD.chosen.add(id); if (PD.main == null) PD.main = id; }
+    if (box.checked) { PD.chosen.add(id); if (PD.main == null) PD.main = id; }
     else {
         PD.chosen.delete(id);
         if (PD.main === id) PD.main = [...PD.chosen].sort((a, b) => a - b)[0] ?? null;
@@ -1831,10 +1772,11 @@ async function createAccount() {
     // issues one (db/045). A typed ID is checked there (8 digits, unique).
 
     // Every role in this form belongs to exactly one programme (db/030) --
-    // a student's decides their curriculum, and a staff role's is what
-    // that programme's per-role account cap is checked against. Every
-    // role here needs one chosen, never assumed.
-    const pc = resolveProgramCode($('a-program')?.value ?? '');
+    // a student's decides their curriculum, and a staff role's decides
+    // what the account covers. Every role here needs one chosen, never
+    // assumed.
+    const wholeOffice = role === 'registrar' && !($('a-program')?.value ?? '');
+    const pc = wholeOffice ? { value: '' } : resolveProgramCode($('a-program')?.value ?? '');
     if (pc.error) return showMsg(boxId, pc.error);
     const programCode = pc.value;
 
@@ -1900,7 +1842,7 @@ async function createAccount() {
         // Every role sends one now (db/030) -- only skipped when resolution
         // above came back empty, in which case the database keeps its own
         // default rather than being sent an explicit blank.
-        if (programCode) params.p_program_code = programCode;
+        if (programCode || wholeOffice) params.p_program_code = programCode;   // blank = every programme (db/137)
 
         const { data, error } = await supabase.rpc('create_user_account', params);
 
@@ -2026,9 +1968,7 @@ function clearCreateForm() {
 //
 // Programme is shown for every role in this dropdown now (db/030) --
 // faculty, registrar and department staff each belong to exactly one
-// programme too, the same as a student, and that link is what a
-// programme's per-role account cap (createAccount() below) is checked
-// against.
+// programme too, the same as a student.
 function updateRoleFields() {
     const isStudent = $('a-role').value === 'student';
     $('a-employee-id-wrap').hidden     = isStudent;
@@ -2041,6 +1981,7 @@ function updateRoleFields() {
     $('a-program-wrap').hidden         = false;
     // A student's department is not used; their programme is what matters.
     $('a-department-wrap').hidden      = isStudent;
+    renderProgramPicker();                     // the Registrar has the "All programmes" choice
     fillDepartmentFromProgramme(true);        // a role change fills a blank box from the chosen programme; it never overwrites one
 }
 
@@ -2172,8 +2113,7 @@ function downloadBulkTemplate() {
     // specifically for admin rows so that can't happen silently.
     // Sample values come from the programmes that exist, not from a literal
     // that is only right for one of them. program_code is required for
-    // every role below except admin (db/030 -- each row's programme is
-    // what that role's per-programme account cap is checked against).
+    // every role below except admin (db/030).
     // The programme chosen above the upload is the one the sample rows
     // carry; with "All programmes" it is the first that exists.
     const selected = $('bulk-program-filter')?.value || 'all';
@@ -3016,9 +2956,9 @@ async function loadBulkHistory() {
    A programme is never deleted from the app: a prospectus, students and
    faculty links depend on it. */
 
-const PROGRAM_CODE_RE = /^[A-Za-z]{2,10}$/;
+
 let PROGRAM_STATS = new Map();   // program id -> { faculty, students, curriculum }
-let EDITING_PROGRAM = null;      // program id whose name and college are open for editing
+
 
 /* Colleges the system already knows: on programmes, and as the department
    text on faculty and department accounts. Offered as suggestions so a
@@ -3047,12 +2987,17 @@ function renderProgramPicker() {
     if (!sel) return;
     const current = sel.value;
 
+    // A Registrar may be made for the whole office (db/137), which is also the only way before any programme exists.
+    const office = $('a-role')?.value === 'registrar';
     if (PROGRAMS.length === 0) {
-        sel.innerHTML = '<option value="">No programmes yet</option>';
+        sel.innerHTML = office
+            ? '<option value="">All programmes (Registrar\'s Office)</option>'
+            : '<option value="">No programmes yet</option>';
         return;
     }
     sel.innerHTML =
-        (PROGRAMS.length > 1 ? '<option value="">Select programme…</option>' : '') +
+        (office ? '<option value="">All programmes (Registrar\'s Office)</option>'
+            : PROGRAMS.length > 1 ? '<option value="">Select programme…</option>' : '') +
         PROGRAMS.map(p =>
             `<option value="${escapeHtml(p.code)}">${escapeHtml(p.code)} — ${escapeHtml(p.name)}</option>`
         ).join('');
@@ -3072,8 +3017,8 @@ async function loadPrograms() {
     }
 
     const [progs, faculty, registrar, department, studs, actives] = await Promise.all([
-        supabase.from('program').select('id, code, name, college, max_units, max_units_graduating, target_units').order('code'),
-        // Each link comes with its account's is_approved: a stopped account holds no seat (db/130), so it is not counted in the n / cap.
+        supabase.from('program').select('id, code, name, college').order('code'),
+        // Each link comes with its account's is_approved: only active accounts are counted (db/130).
         supabase.from('faculty_program').select('program_id, faculty_staff(is_approved)'),
         supabase.from('registrar_program').select('program_id, registrar_staff(is_approved)'),
         // Every programme a Department account covers (db/114), the main one included: Pedro covers ACT, BSCS, BSCSAI and BSIT, and the table
@@ -3120,7 +3065,7 @@ function renderPrograms() {
             <div class="empty">
                 <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i>
                 <h3>No programmes yet</h3>
-                <p>Add the first one above.</p>
+                <p>The Registrar's Office adds them on its Programs page.</p>
             </div>`;
         return;
     }
@@ -3131,187 +3076,34 @@ function renderPrograms() {
                 <thead>
                     <tr>
                         <th>Code</th><th>Name</th><th>College</th>
-                        <th title="Per-term cap · cap when graduating · expected total units">Unit limits</th>
                         <th class="prog-num">Faculty</th>
                         <th class="prog-num">Registrar</th>
                         <th class="prog-num">Department</th>
                         <th class="prog-num">Students</th>
-                        <th>Curriculum</th><th></th>
+                        <th>Curriculum</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${PROGRAMS.map(p => {
                         const st = PROGRAM_STATS.get(p.id) ?? { faculty: 0, registrar: 0, department: 0, students: 0, curriculum: false };
-                        const editing = EDITING_PROGRAM === p.id;
-                        // A role at its cap is worth a glance, not a blocker here --
-                        // the cap itself is enforced at creation/reassignment time
-                        // (createAccount(), saveStaffPrograms()); this is just a
-                        // quota readout.
-                        const capCell = (n, limit) =>
-                            `<span${n >= limit ? ' class="pill waiting" title="At the cap for this role"' : ''}>${n} / ${limit}</span>`;
                         return `
                         <tr>
                             <td class="mono"><strong>${escapeHtml(p.code)}</strong></td>
-                            <td>${editing
-                                ? `<input class="prog-edit-name" value="${escapeHtml(p.name)}" aria-label="Name">`
-                                : escapeHtml(p.name)}</td>
-                            <td>${editing
-                                ? `<input class="prog-edit-college" list="college-list" value="${escapeHtml(p.college ?? '')}" aria-label="College">`
-                                : (p.college ? escapeHtml(p.college) : '<span class="pill waiting">not set</span>')}</td>
-                            <td>${editing
-                                ? `<input class="prog-edit-max" type="number" min="1" max="60" value="${p.max_units ?? 24}" aria-label="Units per term" style="width:4.2em">
-                                   <input class="prog-edit-grad" type="number" min="1" max="60" value="${p.max_units_graduating ?? 27}" aria-label="Units per term when graduating" style="width:4.2em">
-                                   <input class="prog-edit-target" type="number" min="1" max="400" value="${p.target_units ?? 176}" aria-label="Expected total units" style="width:4.8em">`
-                                : `${p.max_units ?? 24} · ${p.max_units_graduating ?? 27} · ${p.target_units ?? 176}`}</td>
-                            <td class="prog-num">${capCell(st.faculty, ROLE_LIMIT.faculty)}</td>
-                            <td class="prog-num">${capCell(st.registrar, ROLE_LIMIT.registrar)}</td>
-                            <td class="prog-num">${capCell(st.department, ROLE_LIMIT.department)}</td>
+                            <td>${escapeHtml(p.name)}</td>
+                            <td>${p.college ? escapeHtml(p.college) : '<span class="pill waiting">not set</span>'}</td>
+                            <td class="prog-num">${st.faculty}</td>
+                            <td class="prog-num">${st.registrar}</td>
+                            <td class="prog-num">${st.department}</td>
                             <td class="prog-num">${st.students}</td>
                             <td>${st.curriculum
                                 ? '<span class="pill ok">Published</span>'
                                 : '<span class="pill waiting" title="Department Staff has not activated a curriculum">None yet</span>'}</td>
-                            <td>${editing
-                                ? `<button type="button" class="btn-link" data-prog-save="${p.id}">Save</button>
-                                   <button type="button" class="btn-link" data-prog-cancel>Cancel</button>`
-                                : `<button type="button" class="btn-link" data-prog-edit="${p.id}">Edit</button>`}</td>
                         </tr>`;
                     }).join('')}
                 </tbody>
             </table>
         </div>`;
 }
-
-$('program-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    showMsg('programs-msg', '');
-
-    let code = $('prog-code').value.trim();
-    const name = $('prog-name').value.trim();
-    const college = $('prog-college').value.trim();
-
-    if (!PROGRAM_CODE_RE.test(code)) {
-        return showMsg('programs-msg',
-            'The code must be 2 to 10 letters, with no digits, spaces or hyphens. It becomes part of section names such as BSN-1A.');
-    }
-    // A code typed in lower case is a code typed carelessly, not a name.
-    if (code === code.toLowerCase()) code = code.toUpperCase();
-
-    if (PROGRAMS.some(p => p.code.toLowerCase() === code.toLowerCase())) {
-        return showMsg('programs-msg', `A programme with the code ${code} already exists.`);
-    }
-    if (name.length < 3) return showMsg('programs-msg', 'Enter the programme name.');
-    if (!college) {
-        return showMsg('programs-msg',
-            'Enter the college. Faculty are linked to the programme through it.');
-    }
-
-    const btn = $('prog-add');
-    btn.disabled = true;
-    const done = () => { btn.disabled = false; };
-
-    if (PREVIEW || !supabase) {
-        PROGRAMS.push({ id: Date.now(), code, name, college });
-        $('program-form').reset();
-        await loadPrograms();
-        done();
-        return showMsg('programs-msg', `${code} added (preview only, not saved).`, 'success');
-    }
-
-    const { data, error } = await supabase
-        .from('program')
-        .insert({ code, name, college })
-        .select('id')
-        .single();
-
-    if (error) {
-        console.warn('program insert failed:', error.message);
-        done();
-        if (error.code === '23505') return showMsg('programs-msg', `A programme with the code ${code} already exists.`);
-        if (error.code === '42501') return showMsg('programs-msg', 'Only the System Administrator can add programmes.');
-        return showMsg('programs-msg', 'Could not add the programme. Please try again.');
-    }
-
-    // db/030 retired the auto-link-by-college-text trigger that used to
-    // run here -- staff are now linked to a programme explicitly, at
-    // account creation or via Staff management, never as a side effect
-    // of adding the programme itself.
-    $('program-form').reset();
-    await loadPrograms();
-    await loadStaff(true);
-    done();
-    showMsg('programs-msg',
-        `${code} added. Create or reassign faculty, registrar and department accounts to it from Create account or Staff management.`,
-        'success');
-});
-
-$('programs-body')?.addEventListener('click', async (e) => {
-    const edit = e.target.closest('[data-prog-edit]');
-    if (edit) { EDITING_PROGRAM = Number(edit.dataset.progEdit); return renderPrograms(); }
-
-    if (e.target.closest('[data-prog-cancel]')) { EDITING_PROGRAM = null; return renderPrograms(); }
-
-    const save = e.target.closest('[data-prog-save]');
-    if (!save) return;
-
-    const id = Number(save.dataset.progSave);
-    const row = save.closest('tr');
-    const name = row.querySelector('.prog-edit-name')?.value.trim() ?? '';
-    const college = row.querySelector('.prog-edit-college')?.value.trim() ?? '';
-    const before = PROGRAMS.find(p => p.id === id);
-
-    const max_units            = Number(row.querySelector('.prog-edit-max')?.value);
-    const max_units_graduating = Number(row.querySelector('.prog-edit-grad')?.value);
-    const target_units         = Number(row.querySelector('.prog-edit-target')?.value);
-
-    if (name.length < 3) return showMsg('programs-msg', 'Enter the programme name.');
-    if (!college) return showMsg('programs-msg', 'Enter the college.');
-    if (![max_units, max_units_graduating, target_units].every(n => Number.isInteger(n) && n > 0)) {
-        return showMsg('programs-msg', 'Unit limits must be whole numbers above zero.');
-    }
-    if (max_units_graduating < max_units) {
-        return showMsg('programs-msg', 'The graduating cap cannot be lower than the normal per-term cap.');
-    }
-    if (before && before.name === name && (before.college ?? '') === college
-        && before.max_units === max_units
-        && before.max_units_graduating === max_units_graduating
-        && before.target_units === target_units) {
-        EDITING_PROGRAM = null;
-        return renderPrograms();
-    }
-
-    save.disabled = true;
-
-    if (PREVIEW || !supabase) {
-        Object.assign(before, { name, college, max_units, max_units_graduating, target_units });
-        EDITING_PROGRAM = null;
-        renderPrograms();
-        return showMsg('programs-msg', 'Programme updated (preview only, not saved).', 'success');
-    }
-
-    const { error } = await supabase
-        .from('program')
-        .update({ name, college, max_units, max_units_graduating, target_units, updated_at: new Date().toISOString() })
-        .eq('id', id);
-
-    if (error) {
-        console.warn('program update failed:', error.message);
-        save.disabled = false;
-        return showMsg('programs-msg', 'Could not update the programme. Please try again.');
-    }
-
-    const collegeChanged = (before?.college ?? '') !== college;
-    Object.assign(before, { name, college, max_units, max_units_graduating, target_units });
-    EDITING_PROGRAM = null;
-    refreshColleges();
-    renderProgramPicker();
-    renderPrograms();
-    showMsg('programs-msg',
-        collegeChanged
-            ? 'Programme updated. Faculty links are not changed automatically: check Staff management if the college changed.'
-            : 'Programme updated.',
-        'success');
-});
-
 
 /* ---------- academic term ---------- */
 
@@ -4722,24 +4514,77 @@ let backupRunning = false;
 
 const sizeText = (chars) => (chars >= 1048576 ? `${(chars / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(chars / 1024))} KB`);
 
+const BACKUP_RESULT = {
+    completed:    ['ok', 'Completed'],
+    failed:       ['bad', 'Failed'],
+    unfinished:   ['waiting', 'Not finished'],
+    complete:     ['ok', 'File is complete'],
+    'not usable': ['bad', 'File not usable'],
+};
+
+function backupHistoryTable(lines, names) {
+    if (!lines.length) return '<p class="dim">No backup has been made yet.</p>';
+    const dash = '<span class="dim">—</span>';
+    const text = (v) => (v === null || v === undefined || v === '' ? dash : escapeHtml(String(v)));
+    return `<div class="table-wrap logs-scroll"><table class="data-table">
+        <thead><tr><th>Date and time</th><th>By</th><th>Activity</th><th>Result</th><th class="num">Tables</th><th class="num">Rows</th><th class="num">Size</th><th>File and checksum</th></tr></thead>
+        <tbody>${lines.map((b) => {
+            const [tone, label] = BACKUP_RESULT[b.result] ?? ['waiting', b.result];
+            return `<tr>
+                <td>${escapeHtml(new Date(b.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+                <td>${escapeHtml(names.get(b.actorId) ?? 'Removed account')}</td>
+                <td>${b.kind === 'check' ? 'File check' : 'Backup'}</td>
+                <td><span class="pill ${tone}">${escapeHtml(label)}</span>${b.reason ? `<span class="row-sub">${escapeHtml(b.reason)}</span>` : ''}</td>
+                <td class="num">${text(b.tables)}</td>
+                <td class="num">${text(b.rows)}</td>
+                <td class="num">${b.bytes ? sizeText(Number(b.bytes)) : dash}</td>
+                <td>${b.fileName ? `<span class="mono">${escapeHtml(b.fileName)}</span>` : dash}${b.checksum ? `<span class="row-sub">${escapeHtml(String(b.checksum).slice(0, 16))}…</span>` : ''}</td>
+            </tr>`;
+        }).join('')}</tbody></table></div>`;
+}
+
+/* The history card and the "Last backup" line, both from the audit log. */
 async function loadLastBackup() {
     const el = $('backup-last');
-    if (!el || PREVIEW || !supabase) return;
-    // Every finished backup writes one EXPORT_REPORT row for report 'backup' (ReportFile.logExport).
+    const box = $('backup-history');
+    if (PREVIEW || !supabase) {
+        if (box) box.innerHTML = '<p class="dim">Not shown in preview: the history comes from the audit log.</p>';
+        return;
+    }
     const { data, error } = await supabase.from('audit_log')
-        .select('created_at, actor_id, new_values')
-        .eq('action', 'EXPORT_REPORT').eq('new_values->>report', 'backup')
-        .order('id', { ascending: false }).limit(1);
-    if (error) { el.textContent = 'Last backup: could not be checked.'; return; }
-    const row = data?.[0];
-    if (!row) { el.textContent = 'No backup has been made yet.'; return; }
-    // the log stores the time without a zone, in UTC
-    const when = new Date(String(row.created_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(row.created_at) ? '' : 'Z'));
-    let who = '';
-    const { data: admin } = await supabase.from('system_administrator').select('first_name, last_name').eq('user_id', row.actor_id).maybeSingle();
-    if (admin) who = ` by ${[admin.first_name, admin.last_name].filter(Boolean).join(' ')}`;
-    const rows = row.new_values?.rows;
-    el.textContent = `Last backup: ${when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}${who}${rows ? ` · ${rows} rows` : ''}`;
+        .select('id, created_at, actor_id, action, new_values')
+        .or(window.DatabaseBackup.HISTORY_FILTER)
+        .order('id', { ascending: false }).limit(200);
+    if (error) {
+        if (el) el.textContent = 'Last backup: could not be checked.';
+        if (box) box.innerHTML = '<p class="dim">The history could not be loaded.</p>';
+        return;
+    }
+    const lines = window.DatabaseBackup.history(data);
+    const names = new Map();
+    const ids = [...new Set(lines.map((b) => b.actorId).filter(Boolean))];
+    if (ids.length) {
+        const { data: admins } = await supabase.from('system_administrator').select('user_id, first_name, last_name').in('user_id', ids);
+        for (const a of admins ?? []) names.set(a.user_id, [a.first_name, a.last_name].filter(Boolean).join(' '));
+    }
+    if (box) box.innerHTML = backupHistoryTable(lines, names);
+    if (!el) return;
+    const last = lines.find((b) => b.kind === 'backup' && b.result === 'completed');
+    if (!last) { el.textContent = 'No backup has been made yet.'; return; }
+    const who = names.has(last.actorId) ? ` by ${names.get(last.actorId)}` : '';
+    el.textContent = `Last backup: ${new Date(last.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}${who}${last.rows ? ` · ${last.rows} rows` : ''}`;
+}
+
+/* Writes a backup event to the audit log (db/136). Resolves to false when it could not be written. */
+async function recordBackupEvent(event, details) {
+    try {
+        const { error } = await supabase.rpc('log_backup_event', { p_event: event, p_details: details });
+        if (error) { console.warn('backup event not recorded:', error.message); return false; }
+        return true;
+    } catch (err) {
+        console.warn('backup event not recorded:', err.message);
+        return false;
+    }
 }
 
 async function createBackup() {
@@ -4763,8 +4608,14 @@ async function createBackup() {
             },
         });
         bar.style.width = '100%';
-        window.ReportFile.download(window.DatabaseBackup.fileName(new Date()), made.text, 'application/json', { bom: false });
-        await window.ReportFile.logExport('backup', 'file', null, made.rows);
+        const fileName = window.DatabaseBackup.fileName(new Date());
+        window.ReportFile.download(fileName, made.text, 'application/json', { bom: false });
+        const recorded = await recordBackupEvent('completed', {
+            file_name: fileName, rows: made.rows, tables: Object.keys(made.file.tables).length,
+            bytes: made.text.length, checksum: made.file.sha256,
+        });
+        // before db/136 is applied the finished backup is still on the record as an export
+        if (!recorded) await window.ReportFile.logExport('backup', 'file', null, made.rows);
         text.textContent = `Done: ${made.rows} rows in ${Object.keys(made.file.tables).length} tables, ${sizeText(made.text.length)}.`;
         const extra = made.warnings.length ? ` Note: ${made.warnings.join(' ')}` : '';
         showMsg('backup-msg', `Backup saved to your downloads. Keep it somewhere safe: it contains student data.${extra}`, made.warnings.length ? 'warning' : 'success');
@@ -4773,6 +4624,8 @@ async function createBackup() {
         console.warn('backup failed:', err.message);
         text.textContent = '';
         showMsg('backup-msg', `The backup could not be completed: ${err.message}`, 'error');
+        await recordBackupEvent('failed', { reason: err.message });
+        loadLastBackup();
     } finally {
         backupRunning = false;
         btn.disabled = false;
@@ -4873,17 +4726,14 @@ async function checkBackupFile(file) {
         }
     } catch (err) { /* not JSON: the problem list already says so */ }
     out.innerHTML = head + contents;
-}
-
-/* Off-semester sections (db/133): the panel is the same one the Department uses (shared/js/schedule/offsem.js). The admin
-   may post one for any programme, so the list is every programme. Drawn once; the panel reloads its own data. */
-let OFFSEM_PANEL = null;
-async function initOffsem() {
-    const body = $('offsem-body');
-    if (!body || OFFSEM_PANEL || !window.OffsemSections || !supabase) return;
-    const { data: programs, error } = await supabase.from('program').select('id, code, name').order('code');
-    if (error || !(programs ?? []).length) { body.innerHTML = '<p class="dim">Could not load the programmes.</p>'; return; }
-    OFFSEM_PANEL = await window.OffsemSections.mount(body, { supabase, programs });
+    if (!PREVIEW && supabase) {
+        await recordBackupEvent('checked', {
+            file_name: file.name, result: result.ok ? 'complete' : 'not usable',
+            rows: result.info?.rows, tables: result.info?.tables, bytes: file.size, made_at: result.info?.createdAt,
+            checksum: BK_FILE?.sha256, reason: result.ok ? undefined : result.problems[0],
+        });
+        loadLastBackup();
+    }
 }
 
 function initBackup() {

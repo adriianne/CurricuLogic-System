@@ -264,6 +264,7 @@ const VIEWS = {
     curriculum: 'Curriculum',
     subject:    'Subject',
     schedule:   'Schedule',
+    offsem:     'Off-semester sections',
     students:   'Students',
     student:    'Student detail',
     reports:    'Reports',
@@ -298,7 +299,8 @@ function showView(name, param) {
     if (name === 'curriculum') renderSubjects();
     if (name === 'subject' && param) openSubject(Number(param));
     if (name === 'dashboard') loadSectionDemand();
-    if (name === 'schedule') { initSchedule(); initOffsemCard(); }
+    if (name === 'schedule') initSchedule();
+    if (name === 'offsem') initOffsemCard();
     if (name === 'students') openStudentList();
     if (name === 'student' && param) openStudent(param);
     if (name === 'reports') initReports();
@@ -2630,6 +2632,7 @@ function shortYear(y) {
 let OFFSEM_FOR = null;
 async function initOffsemCard() {
     const body = $('offsem-body');
+    if (body && PREVIEW) body.innerHTML = '<p class="dim">Not shown in preview: sections come from the live schedule.</p>';
     if (!body || !window.OffsemSections || PREVIEW || !supabase || !PROGRAM?.id || OFFSEM_FOR === PROGRAM.id) return;
     OFFSEM_FOR = PROGRAM.id;
     await window.OffsemSections.mount(body, { supabase, programs: [{ id: PROGRAM.id, code: PROGRAM.code, name: PROGRAM.name }] });
@@ -6411,6 +6414,7 @@ async function openStudent(studentRowId) {
         $('detail-term-body').innerHTML = '';
         $('detail-progress-body').innerHTML = '';
         $('detail-status').innerHTML = '';
+        $('detail-unlock-body').innerHTML = '';
         $('detail-record-body').innerHTML = `
             <div class="empty">
                 <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -6424,6 +6428,45 @@ async function openStudent(studentRowId) {
     paintDetailPhoto(s, seq);
     loadStudentPlan(s, seq);
     loadStudentRecord(s, seq).then(list => renderStudentProgress(s, list, seq));
+    loadStudentUnlocks(s, seq);
+}
+
+/* Force unlock (db/135): the locked subjects of this student, as the engine sees them this term. */
+async function loadStudentUnlocks(s, seq) {
+    const el = $('detail-unlock-body');
+    if (!el || !window.Unlocks) return;
+    el.onclick = el.oninput = null;
+    if (PREVIEW || !supabase) {
+        el.innerHTML = '<p class="dim">Not shown in preview: the locked subjects come from the live curriculum.</p>';
+        return;
+    }
+    el.innerHTML = '<p class="dim">Loading</p>';
+    const term = await window.CurriculogicTerm?.load();
+    let pid = s.prospectus_id;
+    if (pid == null) {
+        const { data } = await supabase.from('prospectus').select('id, program_id').eq('is_active', true);
+        pid = window.CurriculogicPrograms.fallbackProspectus(s.program_id, data ?? [])?.id ?? null;
+    }
+    if (seq !== DETAIL_SEQ) return;
+    if (pid == null || !term) { el.innerHTML = '<p class="dim">No curriculum or current term for this student yet.</p>'; return; }
+
+    const [subs, recs] = await Promise.all([
+        supabase.from('subject').select('id, code, title, units, year_level, term, is_elective, elective_type, is_active').eq('prospectus_id', pid),
+        supabase.from('academic_record').select('subject_id, status, grade, grade_points, taken_term, taken_year').eq('student_id', s.id),
+    ]);
+    const ids = (subs.data ?? []).map(x => x.id);
+    const rules = await supabase.from('prerequisite')
+        .select('subject_id, prerequisite_subject_id, requirement_type, rule_type, rule_group, threshold_value').in('subject_id', ids);
+    if (seq !== DETAIL_SEQ) return;
+    if (subs.error || recs.error || rules.error) { el.innerHTML = '<p class="dim">Could not load the locked subjects.</p>'; return; }
+
+    const kb = { subjects: subs.data ?? [], rules: rules.data ?? [], offerings: [] };
+    window.Unlocks.mount(el, {
+        client: supabase, studentRowId: s.id, term, isCurrent: () => seq === DETAIL_SEQ,
+        assess: async (rows) => window.CurricuLogicEngine.assess(
+            { id: s.id, year_level: s.year_level }, recs.data ?? [], kb,
+            { respectOfferings: false, unlocked: window.Unlocks.subjectIds(rows) }),
+    });
 }
 
 function renderStudentHero(s) {

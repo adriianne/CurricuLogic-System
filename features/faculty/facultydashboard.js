@@ -1316,11 +1316,12 @@ async function openStudent(studentRowId) {
         return;
     }
 
+    const unlocks = await window.Unlocks?.load(supabase, student.id, await window.CurriculogicTerm?.load()) ?? [];
     const result = CurricuLogicEngine.assess(
         { id: student.id, year_level: student.year_level },
         records,
         kb,
-        { respectOfferings: false },
+        { respectOfferings: false, unlocked: unlocks.map(u => u.subject_id) },
     );
 
     if (eligNote && result) {
@@ -1718,6 +1719,7 @@ async function loadRequestDetail(requestId) {
 
     const items = req.request_item ?? [];
     if (!PREVIEW) await window.CurriculogicSectionMeetings.attach(supabase, items, req.requested_year, req.requested_term);
+    const unlocks = PREVIEW ? [] : await window.Unlocks?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
     const withdrawn = !!window.CurriculogicRequestStatus?.withdrawn(req);
     const undecided = items.filter(i =>
         i.status !== 'approved' && i.status !== 'rejected');
@@ -1795,8 +1797,8 @@ async function loadRequestDetail(requestId) {
                Nothing here needs a decision, and it is not in your queue.</p>
         </div>` : '';
     bodyEl.innerHTML = withdrawn
-        ? closedNote + renderRequestTable(items, { closed: true })
-        : (finish || note) + renderRequestTable(items);
+        ? closedNote + renderRequestTable(items, { closed: true, unlocks })
+        : (finish || note) + renderRequestTable(items, { unlocks });
 
     // Under the table: the subjects the student already passed, mapped to the ones they asked for. Drawn after the
     // table so a slow or failed lookup never holds the review up.
@@ -1848,7 +1850,7 @@ async function loadRequestDetail(requestId) {
 /* The subject table for one request. One row per subject, status on the
    right. Every undecided row shows a small approve/reject pair inline;
    decided rows show their outcome. */
-function renderRequestTable(items, { closed = false } = {}) {
+function renderRequestTable(items, { closed = false, unlocks = [] } = {}) {
     // Subjects with a warning cannot be approved: flagged by the system, or in a schedule clash with another
     // undecided subject (shared/js/enrolment/systemcheck.js, and db/112 for flagged ones).
     const blocked = window.CurriculogicSystemCheck
@@ -1925,7 +1927,7 @@ function renderRequestTable(items, { closed = false } = {}) {
         return `
             <tr data-item-id="${item.id}">
                 <td class="mono">${escapeHtml(item.subject?.code ?? '')}</td>
-                <td>${escapeHtml(item.subject?.title ?? '')}</td>
+                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''}</td>
                 <td class="num">${item.subject?.units != null
                     ? Number(item.subject.units).toFixed(1)
                     : '—'}</td>
