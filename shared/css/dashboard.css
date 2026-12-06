@@ -4364,3 +4364,29 @@ html[data-theme="dark"] .edp-reason { color: #f87171; }
 .bk-result p, .bk-result ul { max-width: none; }
 .bk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 700px) { .bk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---- force unlock (db/135) ---- */
+.unlock-head { margin: 0 0 var(--s2) 0; font-size: 13px; }
+.unlock-list { list-style: none; margin: 0 0 var(--s3) 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.unlock-row { display: flex; gap: var(--s3); justify-content: space-between; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.unlock-row > div { flex: 1; min-width: 0; }
+.unlock-row .row-sub { display: block; }
+.unlock-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-end; margin-top: var(--s2); }
+.unlock-form label { flex: 1 1 260px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.unlock-form input, .unlock-form select, .unlock-search { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.unlock-search { margin-bottom: var(--s2); }
+.unlock-pill { white-space: nowrap; }
+
+/* ---- Registrar: colleges and programmes (db/137) ---- */
+.pm-inline { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.pm-inline input { flex: 1 1 16rem; min-width: 0; }
+.pm-inline .btn-primary { white-space: nowrap; display: inline-flex; align-items: center; gap: 0.45rem; }
+.pm-add-college { max-width: 44rem; margin-bottom: var(--s3); }
+.pm-program-form select { width: 100%; }
+.pm-msg strong { display: block; margin-bottom: 2px; }
+.pm-dean { display: block; font-size: 0.86rem; }
+.pm-dean-note { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0 0 var(--s2); }
+.pm-msg span { display: block; opacity: 0.92; }
+.pm-program-form .btn-primary { display: inline-flex; align-items: center; gap: 0.45rem; }
+.pm-edit-name, .pm-edit-college { width: 100%; min-width: 10rem; padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 0.86rem; }
+@media (max-width: 520px) { .pm-inline .btn-primary { width: 100%; justify-content: center; } }

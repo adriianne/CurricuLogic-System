@@ -130,8 +130,8 @@ describe('Admin', () => {
         const programs = [{ id: 1, code: 'BSIT' }, { id: 2, code: 'BSIS' }];
         assert.deepEqual(staffProgramIds(programs, MULTI_ROLES)({ role: 'department', program_id: 2, programs: [1, 2] }), [2, 1]);
     });
-    test('the cap in the dialog is 1 Department account per programme', () => {
-        assert.match(admin, /const ROLE_LIMIT = \{ faculty: 10, registrar: 2, department: 1 \}/);
+    test('the dialog sets no limit on Department accounts (db/134)', () => {
+        assert.doesNotMatch(admin, /ROLE_LIMIT/);
     });
 });
 

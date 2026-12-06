@@ -88,6 +88,7 @@ const VIEWS = {
     students:  'Students',
     student:   'Student detail',
     prospectus:'Prospectus',
+    programs:  'Programs',
     profile:   'Profile',
 };
 
@@ -119,6 +120,7 @@ function showView(name, param) {
     if (name === 'students') { openStudentList(); loadProgramReport(); }
     if (name === 'student' && param) openStudent(param);
     if (name === 'prospectus') loadProspectus();
+    if (name === 'programs') initPrograms();
 
     if (name === 'advising') {
         const inDetail = !!param;
@@ -163,6 +165,22 @@ async function loadProspectus() {
     await window.ProspectusGrid.mountVersions(supabase, {
         select: sel, body, title: $('pros-title'),
         programId: PROGRAM_SCOPE === 'all' ? null : PROGRAM_SCOPE,
+    });
+}
+
+/* Colleges and programmes (db/137, shared/js/app/programmanager.js). After a change the programme names and this
+   Registrar's own list are read again, so the header and the switch show the new programme at once. */
+function initPrograms() {
+    const el = $('programs-manager');
+    if (!el || !window.ProgramManager) return;
+    window.ProgramManager.mount(el, {
+        client: PREVIEW ? null : supabase,
+        onChange: async () => {
+            await window.CurriculogicPrograms?.load(supabase, { force: true });
+            await loadOwnPrograms();
+            paintProgramField();
+            refreshProgramSwitch();
+        },
     });
 }
 
@@ -1646,8 +1664,10 @@ async function renderDegreeAudit(s, records, seq) {
         return;
     }
 
+    const unlocks = await window.Unlocks?.load(supabase, s.id, await window.CurriculogicTerm?.load()) ?? [];
+    if (seq !== DETAIL_SEQ) return;
     const result = CurricuLogicEngine.assess(
-        { id: s.id, year_level: s.year_level }, records, kb, { respectOfferings: false });
+        { id: s.id, year_level: s.year_level }, records, kb, { respectOfferings: false, unlocked: unlocks.map(u => u.subject_id) });
     if (note && result) {
         note.textContent = `${result.completed.length} passed · ${result.inProgress.length} taking · ${result.locked.length} locked`;
     }
@@ -2262,10 +2282,11 @@ async function loadAdvisingDetail(requestId) {
     }
 
     // Read-only: the adviser's per-subject decisions are shown as they were made.
-    bodyEl.innerHTML = renderAdvisingTable(items);
+    const unlocks = await window.Unlocks?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
+    bodyEl.innerHTML = renderAdvisingTable(items, unlocks);
 }
 
-function renderAdvisingTable(items) {
+function renderAdvisingTable(items, unlocks = []) {
     const rows = items.map(item => {
         const o = item.offering;
         const time = (o?.start_time && o?.end_time)
@@ -2290,7 +2311,7 @@ function renderAdvisingTable(items) {
         return `
             <tr data-item-id="${item.id}">
                 <td class="mono">${escapeHtml(item.subject?.code ?? '')}</td>
-                <td>${escapeHtml(item.subject?.title ?? '')}</td>
+                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''}</td>
                 <td class="num">${item.subject?.units != null
                     ? Number(item.subject.units).toFixed(1)
                     : '—'}</td>

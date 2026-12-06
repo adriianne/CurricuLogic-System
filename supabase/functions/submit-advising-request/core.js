@@ -83,8 +83,8 @@ function evaluateSelections(deps, input) {
         records,
         { subjects, rules, offerings },
         {
-            maxUnits: program?.max_units ?? 24,
-            maxUnitsGraduating: program?.max_units_graduating ?? 27,
+            ...engine.curriculumLimits(subjects),
+            unlocked: input.unlocked ?? [],
             term,
             respectOfferings: offerings.length > 0,
         },

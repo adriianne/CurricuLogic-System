@@ -30,21 +30,24 @@ const PAGE = 500;
 /* Every table in a backup, in RESTORE order: a table comes after every table it points at. Kept equal to
    _backup_table_list() in db/127 (a test compares them). */
 const TABLES = [
-    'program', 'department_staff', 'faculty_staff', 'registrar_staff', 'system_administrator',
+    'college', 'program', 'department_staff', 'faculty_staff', 'registrar_staff', 'system_administrator',
     'prospectus', 'subject', 'prerequisite', 'elective_group', 'elective_group_member',
-    'university_student', 'subject_offering', 'academic_record', 'grade_file', 'grade_file_row',
+    'university_student', 'subject_offering', 'academic_record', 'prerequisite_override', 'grade_file', 'grade_file_row',
     'request', 'request_item', 'request_review', 'form_print', 'notification',
     'student_preference', 'advisee_assignment', 'department_program', 'faculty_program', 'registrar_program',
     'expected_student', 'bulk_upload_history', 'system_config', 'student_id_counter',
     'audit_log', 'account_stop_log', 'maintenance_log',
 ];
 
+/* Tables a backup made earlier does not hold: it is still complete. */
+const ADDED_LATER = { prerequisite_override: 'db/135', college: 'db/137' };
+
 /* The tables whose numeric key is counted by a sequence (serial or identity), and the column that holds it. Only these get the
    counter fix after a restore: the others use uuid or natural keys, where max() would not even compile. Read from the live schema
    on 19 Nov 2026 (a test checks every name is in TABLES). */
 const SEQUENCES = {
-    academic_record: 'id', account_stop_log: 'seq', audit_log: 'id', elective_group: 'id', elective_group_member: 'id',
-    form_print: 'id', grade_file: 'id', grade_file_row: 'id', maintenance_log: 'id', notification: 'id', prerequisite: 'id',
+    academic_record: 'id', account_stop_log: 'seq', audit_log: 'id', college: 'id', elective_group: 'id', elective_group_member: 'id',
+    form_print: 'id', grade_file: 'id', grade_file_row: 'id', maintenance_log: 'id', notification: 'id', prerequisite: 'id', prerequisite_override: 'id',
     program: 'id', prospectus: 'id', request: 'id', request_item: 'id', request_review: 'id', subject: 'id', subject_offering: 'id',
 };
 
@@ -99,7 +102,11 @@ async function verify(text) {
 
     const tables = file.tables && typeof file.tables === 'object' ? file.tables : {};
     const counts = file.counts && typeof file.counts === 'object' ? file.counts : {};
-    for (const t of TABLES) if (!(t in tables)) problems.push(`The table ${t} is missing.`);
+    for (const t of TABLES) {
+        if (t in tables) continue;
+        if (ADDED_LATER[t]) warnings.push(`Made before the table ${t} existed (${ADDED_LATER[t]}).`);
+        else problems.push(`The table ${t} is missing.`);
+    }
     let rows = 0;
     for (const [name, list] of Object.entries(tables)) {
         if (!Array.isArray(list)) { problems.push(`The table ${name} is not a list of rows.`); continue; }
@@ -118,19 +125,19 @@ async function verify(text) {
 
 /* ---- what is inside a file (Admin > Backup > Check a backup file) ---- */
 
-/* The 32 tables in six plain areas, for the chart and the list. */
+/* The 34 tables in six plain areas, for the chart and the list. */
 const AREAS = [
     { key: 'accounts', label: 'Accounts', tables: ['university_student', 'faculty_staff', 'registrar_staff', 'department_staff', 'system_administrator', 'advisee_assignment', 'department_program', 'faculty_program', 'registrar_program'] },
-    { key: 'curriculum', label: 'Curriculum', tables: ['program', 'prospectus', 'subject', 'prerequisite', 'elective_group', 'elective_group_member'] },
+    { key: 'curriculum', label: 'Curriculum', tables: ['college', 'program', 'prospectus', 'subject', 'prerequisite', 'elective_group', 'elective_group_member'] },
     { key: 'schedule', label: 'Schedule', tables: ['subject_offering'] },
-    { key: 'grades', label: 'Grades', tables: ['academic_record', 'grade_file', 'grade_file_row'] },
+    { key: 'grades', label: 'Grades', tables: ['academic_record', 'prerequisite_override', 'grade_file', 'grade_file_row'] },
     { key: 'requests', label: 'Requests', tables: ['request', 'request_item', 'request_review', 'form_print', 'notification', 'student_preference'] },
     { key: 'settings', label: 'Lists, settings and logs', tables: ['expected_student', 'bulk_upload_history', 'system_config', 'student_id_counter', 'audit_log', 'account_stop_log', 'maintenance_log'] },
 ];
 
 const TABLE_LABELS = {
-    program: 'Programmes', department_staff: 'Department staff', faculty_staff: 'Faculty staff', registrar_staff: 'Registrar staff',
-    system_administrator: 'Administrators', prospectus: 'Curricula', subject: 'Subjects', prerequisite: 'Prerequisite rules',
+    college: 'Colleges', program: 'Programmes', department_staff: 'Department staff', faculty_staff: 'Faculty staff', registrar_staff: 'Registrar staff',
+    system_administrator: 'Administrators', prospectus: 'Curricula', subject: 'Subjects', prerequisite: 'Prerequisite rules', prerequisite_override: 'Force unlocks',
     elective_group: 'Elective groups', elective_group_member: 'Elective group members', university_student: 'Students',
     subject_offering: 'Scheduled class meetings', academic_record: 'Grade records', grade_file: 'Grade uploads', grade_file_row: 'Grade upload rows',
     request: 'Advising requests', request_item: 'Request subjects', request_review: 'Request reviews', form_print: 'Form prints',
@@ -139,6 +146,56 @@ const TABLE_LABELS = {
     expected_student: 'EDP list', bulk_upload_history: 'Upload history', system_config: 'System settings', student_id_counter: 'Student ID counter',
     audit_log: 'Audit log', account_stop_log: 'Account stop log', maintenance_log: 'Cleanup log',
 };
+
+/* ---- the backup history (Admin > Backup), read from the audit log ---- */
+
+const HISTORY_ACTIONS = ['BACKUP_DATA_READ', 'BACKUP_COMPLETED', 'BACKUP_FAILED', 'BACKUP_CHECKED'];
+/* what to ask audit_log for: the backup actions, and the older "finished" rows written as a report export */
+const HISTORY_FILTER = 'action.in.(' + HISTORY_ACTIONS.join(',') + '),and(action.eq.EXPORT_REPORT,new_values->>report.eq.backup)';
+const SAME_RUN_MS = 60 * 60 * 1000;    // a start and its end are by the same person and at most this far apart
+
+const utcMs = (value) => {
+    let text = String(value ?? '').trim().replace(' ', 'T');
+    if (/[+-]\d{2}$/.test(text)) text += ':00';
+    return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : text + 'Z').getTime();
+};
+
+/* audit_log rows (any order) -> one line per backup and per file check, newest first:
+     { at (ms), actorId, kind: 'backup'|'check', result: 'completed'|'failed'|'unfinished'|'complete'|'not usable',
+       tables, rows, bytes, fileName, checksum, reason }
+   A backup writes a "started" row and then a "completed" or "failed" row; a start with neither is unfinished.
+   Backups made before db/136 ended with an EXPORT_REPORT row, so they show with the details saved then. */
+function history(logRows) {
+    const sorted = (logRows ?? [])
+        .map((r) => ({ r, at: utcMs(r.created_at), v: r.new_values ?? {} }))
+        .filter((x) => Number.isFinite(x.at))
+        .sort((a, b) => a.at - b.at || (Number(a.r.id) || 0) - (Number(b.r.id) || 0));
+    const out = [];
+    const open = new Map();   // actor -> the backup line still waiting for its end
+    const blank = (x, kind, result) => ({ at: x.at, actorId: x.r.actor_id ?? null, kind, result,
+        tables: x.v.tables ?? null, rows: x.v.rows ?? null, bytes: x.v.bytes ?? null,
+        fileName: x.v.file_name ?? null, checksum: x.v.checksum ?? null, reason: x.v.reason ?? null });
+    for (const x of sorted) {
+        const action = x.r.action;
+        if (action === 'BACKUP_CHECKED') { out.push(blank(x, 'check', x.v.result === 'complete' ? 'complete' : 'not usable')); continue; }
+        if (action === 'BACKUP_DATA_READ') {
+            const line = blank(x, 'backup', 'unfinished');
+            out.push(line);
+            open.set(x.r.actor_id, line);
+            continue;
+        }
+        const ended = action === 'BACKUP_COMPLETED' || (action === 'EXPORT_REPORT' && x.v.report === 'backup') ? 'completed'
+            : action === 'BACKUP_FAILED' ? 'failed' : null;
+        if (!ended) continue;
+        const started = open.get(x.r.actor_id);
+        const end = blank(x, 'backup', ended);
+        if (started && x.at - started.at <= SAME_RUN_MS) {
+            for (const key of Object.keys(end)) if (key !== 'at' && end[key] !== null) started[key] = end[key];   // the time stays the start
+            open.delete(x.r.actor_id);
+        } else out.push(end);
+    }
+    return out.reverse();
+}
 
 const areaOf = (table) => AREAS.find((a) => a.tables.includes(table)) ?? null;
 
@@ -295,5 +352,5 @@ function backupSql(file, options = {}) {
     return out;
 }
 
-return { create, verify, fileName, restoreSql, sequenceSql, backupSql, sha256, summarize, preview, previewCell, areaOf, AREAS, TABLE_LABELS, TABLES, SEQUENCES, FORMAT, VERSION, PAGE };
+return { history, HISTORY_FILTER, HISTORY_ACTIONS, create, verify, fileName, restoreSql, sequenceSql, backupSql, sha256, summarize, preview, previewCell, areaOf, AREAS, TABLE_LABELS, TABLES, SEQUENCES, FORMAT, VERSION, PAGE };
 }));

@@ -92,11 +92,6 @@ serve(async (req) => {
       return json(403, { error: "No curriculum is assigned to your account yet." });
     }
 
-    const { data: program } = student.program_id == null
-      ? { data: null }
-      : await db.from("program").select("max_units, max_units_graduating")
-          .eq("id", student.program_id).maybeSingle();
-
     const { data: subjects, error: subjectError } = await db.from("subject")
       .select("id, code, title, units, year_level, term, is_elective, elective_type, is_active")
       .eq("prospectus_id", prospectusId);
@@ -165,8 +160,14 @@ serve(async (req) => {
     const idSet = new Set(subjectIds);
     const offerings = (offeringsRes.data ?? []).filter((o: { subject_id: number }) => idSet.has(o.subject_id));
 
+    // Force unlocks for this student this term (db/135). Optional: an unreadable table unlocks nothing.
+    const { data: unlockRows } = await db.from("prerequisite_override")
+      .select("subject_id")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+
     const evaluated = core.evaluateSelections({ engine }, {
-      student, program,
+      unlocked: (unlockRows ?? []).map((r: { subject_id: number }) => r.subject_id),
+      student,
       records: recordsRes.data ?? [],
       subjects: subjects ?? [],
       rules: rulesRes.data ?? [],

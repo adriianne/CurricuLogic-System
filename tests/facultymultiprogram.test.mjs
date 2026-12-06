@@ -86,10 +86,10 @@ describe('Admin screen', () => {
         assert.match(html, /<dialog id="prog-dialog" class="prog-dlg"/);
         assert.match(html, /id="prog-dlg-search"/);
     });
-    test('the dialog groups by college, greys out a full programme, and stars the main one', () => {
-        assert.match(admin, /const full = !on && !otherCollege && PD\.staff\.is_approved !== false && used >= cap/);   // db/130: a stopped person takes no seat
+    test('the dialog groups by college, greys out only another college, and stars the main one', () => {
+        assert.match(admin, /\$\{otherCollege \? 'disabled' : ''\}/);
         assert.match(admin, /data-pd-main=/);
-        assert.match(admin, /Full \\u00b7 \$\{used\} of \$\{cap\}/);
+        assert.doesNotMatch(admin, /Full \\u00b7/);   // no account limit (db/134)
     });
     test('Save stays off until something changed and at least one programme is ticked', () => {
         assert.match(admin, /\$\('prog-dlg-save'\)\.disabled = PD\.busy \|\| n === 0 \|\| pdKey\(\) === PD\.start/);
@@ -187,12 +187,11 @@ describe('Registrar: any programmes, no college rule (db/110)', () => {
         assert.match(sql110, /program_id = any \(public\.my_registrar_programs\(\)\)/);
         assert.match(sql110, /p_program_id = any \(public\.my_registrar_programs\(\)\)/);
     });
-    test('Admin edits a Registrar in the same dialog, with the cap of 2 and no college lock', () => {
+    test('Admin edits a Registrar in the same dialog, with no college lock', () => {
         assert.match(admin, /registrar: \{ rpc: 'set_registrar_programs', idArg: 'p_registrar_id', table: 'registrar_staff', oneCollege: false/);
         assert.match(admin, /faculty:   \{ rpc: 'set_faculty_programs',   idArg: 'p_faculty_id',   table: 'faculty_staff',   oneCollege: true/);
         assert.match(admin, /supabase\.rpc\(cfg\.rpc, \{ \[cfg\.idArg\]: staffId, p_program_ids: ids \}\)/);
         assert.match(admin, /const lock = MULTI_ROLES\[PD\.staff\.role\]\.oneCollege \? pdCollege\(\) : null/);
-        assert.match(admin, /const cap = ROLE_LIMIT\[PD\.staff\.role\]/);
         assert.match(admin, /supabase\.from\('registrar_program'\)\.select\('program_id, registrar_staff\(is_approved\)'\)/);   // active accounts only (db/130)
     });
     test('Registrar page: shows every programme in the header and in the profile', () => {

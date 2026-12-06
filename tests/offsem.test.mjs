@@ -92,22 +92,20 @@ describe('the database part (db/133)', () => {
 });
 
 describe('where the panel is wired in', () => {
-    test('the Admin page has a nav link, a view, the script, and mounts it for every programme', () => {
+    test('the Admin page no longer has it (db/137: it belongs to the Department)', () => {
         const html = read('../features/admin/admindashboard.html');
         const js = read('../features/admin/admindashboard.js');
+        assert.doesNotMatch(html, /data-view="offsem"|id="view-offsem"|schedule\/offsem\.js/);
+        assert.doesNotMatch(js, /OffsemSections/);
+    });
+    test('the Department page has its own tab, and mounts it for its own programme only', () => {
+        const html = read('../features/department/departmentdashboard.html');
+        const js = read('../features/department/departmentdashboard.js');
         assert.match(html, /data-view="offsem"/);
         assert.match(html, /id="view-offsem"/);
         assert.ok(html.indexOf('shared/js/schedule/offsem.js') > 0);
         assert.match(js, /offsem:\s+'Off-semester sections'/);
-        assert.match(js, /if \(name === 'offsem'\)\s+initOffsem\(\)/);
-        assert.match(js, /from\('program'\)\.select\('id, code, name'\)/);
-    });
-    test('the Department page has a card under Sections this term, and mounts it for its own programme only', () => {
-        const html = read('../features/department/departmentdashboard.html');
-        const js = read('../features/department/departmentdashboard.js');
-        assert.ok(html.indexOf('id="offsem-card"') > html.indexOf('id="sections-card"') && html.indexOf('id="offsem-card"') < html.indexOf('id="build-card"'));
-        assert.ok(html.indexOf('shared/js/schedule/offsem.js') > 0);
-        assert.match(js, /if \(name === 'schedule'\) \{ initSchedule\(\); initOffsemCard\(\); \}/);
+        assert.match(js, /if \(name === 'offsem'\) initOffsemCard\(\);/);
         assert.match(js, /programs: \[\{ id: PROGRAM\.id, code: PROGRAM\.code, name: PROGRAM\.name \}\]/);
     });
     test('the existing schedule builder and its "wrong term" check are untouched', () => {

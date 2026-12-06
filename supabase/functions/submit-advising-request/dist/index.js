@@ -84,8 +84,8 @@ var require_core = __commonJS({
         records,
         { subjects, rules, offerings },
         {
-          maxUnits: program?.max_units ?? 24,
-          maxUnitsGraduating: program?.max_units_graduating ?? 27,
+          ...engine2.curriculumLimits(subjects),
+          unlocked: input.unlocked ?? [],
           term,
           respectOfferings: offerings.length > 0
         }
@@ -356,6 +356,23 @@ var require_engine = __commonJS({
         }
         return Math.round(count * 10) / 10;
       }
+      function curriculumLimits(subjects) {
+        const placed = (subjects ?? []).filter((s) => s.year_level != null && s.is_active !== false);
+        const perTerm = /* @__PURE__ */ new Map();
+        for (const s of placed) {
+          const key = `${s.year_level}.${s.term}`;
+          perTerm.set(key, (perTerm.get(key) ?? 0) + (Number(s.units) || 0));
+        }
+        const all = [...perTerm];
+        const regular = all.filter(([key]) => /\.[12]$/.test(key));
+        const heaviest = Math.max(0, ...(regular.length ? regular : all).map(([, units]) => units));
+        if (!heaviest) return {};
+        return {
+          maxUnits: heaviest,
+          maxUnitsGraduating: heaviest,
+          targetUnits: placed.reduce((t, s) => t + (Number(s.units) || 0), 0)
+        };
+      }
       function assess(student, records, knowledgeBase, options = {}) {
         const kept = new Set(records.filter((r) => r.status === PASSED || r.status === ENROLLED).map((r) => r.subject_id));
         const subjects = (knowledgeBase.subjects ?? []).filter((s) => s.is_active !== false || kept.has(s.id));
@@ -402,14 +419,21 @@ var require_engine = __commonJS({
             implicit: true
           };
         };
+        const allRulesFor = (id) => {
+          const own = rulesBySubject.get(id) ?? [];
+          const gate = gateFor(id);
+          return gate ? [...own, gate] : own;
+        };
+        const unlocked = new Set(options.unlocked ?? []);
+        const keptRules = (id) => {
+          const own = allRulesFor(id);
+          const together = new Set(own.filter((r) => r.requirement_type === CO_REQUISITE).map((r) => r.rule_group ?? 1));
+          return own.filter((r) => together.has(r.rule_group ?? 1));
+        };
         const kb = {
           subjects,
           byId,
-          rulesFor: (id) => {
-            const own = rulesBySubject.get(id) ?? [];
-            const gate = gateFor(id);
-            return gate ? [...own, gate] : own;
-          },
+          rulesFor: (id) => unlocked.has(id) ? keptRules(id) : allRulesFor(id),
           dependentsOf: (id) => dependents.get(id) ?? []
         };
         const facts = buildFacts(student, records, subjects);
@@ -500,6 +524,10 @@ var require_engine = __commonJS({
                is met only because the other is taken in the same term. */
             alongside: trace.flatMap((g) => g.conditions).filter((c) => c.alongside).map((c) => ({ id: c.subjectId, code: c.code, title: c.title }))
           };
+          if (unlocked.has(subject.id)) {
+            const waived = evaluateSubject(subject, allRulesFor(subject.id), factsTogether, byId).trace.filter((g) => !g.met).flatMap((g) => g.conditions.filter((c) => !c.met));
+            if (waived.length) entry.override = { waived };
+          }
           if (satisfied) {
             eligible.push(entry);
           } else {
@@ -624,6 +652,9 @@ var require_engine = __commonJS({
         return score;
       }
       function recommendationReason(entry, facts) {
+        if (entry.override) {
+          return "Unlocked by your Dean for this term.";
+        }
         if (entry.alongside && entry.alongside.length) {
           return `Taken together with ${entry.alongside.map((a) => a.code).join(" and ")}: both are enrolled in the same term.`;
         }
@@ -659,6 +690,7 @@ var require_engine = __commonJS({
       }
       return {
         assess,
+        curriculumLimits,
         buildFacts,
         evaluateSubject,
         chainForward,
@@ -761,7 +793,6 @@ serve(async (req) => {
     if (prospectusId === null) {
       return json(403, { error: "No curriculum is assigned to your account yet." });
     }
-    const { data: program } = student.program_id == null ? { data: null } : await db.from("program").select("max_units, max_units_graduating").eq("id", student.program_id).maybeSingle();
     const { data: subjects, error: subjectError } = await db.from("subject").select("id, code, title, units, year_level, term, is_elective, elective_type, is_active").eq("prospectus_id", prospectusId);
     if (subjectError) {
       console.error("subjects failed:", subjectError.message);
@@ -805,9 +836,10 @@ serve(async (req) => {
     }
     const idSet = new Set(subjectIds);
     const offerings = (offeringsRes.data ?? []).filter((o) => idSet.has(o.subject_id));
+    const { data: unlockRows } = await db.from("prerequisite_override").select("subject_id").eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
     const evaluated = import_core.default.evaluateSelections({ engine: import_engine.default }, {
+      unlocked: (unlockRows ?? []).map((r) => r.subject_id),
       student,
-      program,
       records: recordsRes.data ?? [],
       subjects: subjects ?? [],
       rules: rulesRes.data ?? [],

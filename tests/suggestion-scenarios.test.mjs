@@ -708,10 +708,11 @@ describe('the assess-student answer, end to end', () => {
         assert.equal(out.recommended.length, 0);
     });
 
-    test('a programme with no unit caps set falls back to 24 and 27', () => {
+    test('the unit limit is the heaviest semester of the curriculum, not a typed number', () => {
         const many = Array.from({ length: 12 }, (_, i) => S(`M${i}`));
-        const out = go({ program: { code: 'X', name: 'X' }, subjects: many, rules: [] });
-        assert.equal(out.load.maxUnits, 24);
+        const out = go({ program: { code: 'X', name: 'X', max_units: 6 }, subjects: many, rules: [] });
+        assert.equal(out.load.maxUnits, E.curriculumLimits(many).maxUnits);
+        assert.notEqual(out.load.maxUnits, 6);
     });
 
     test('a missing program does not crash', () => {

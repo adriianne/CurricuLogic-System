@@ -333,7 +333,9 @@ const ACTION_GROUPS = [
     { value: 'UPDATE', label: 'Changed', prefixes: ['UPDATE'] },
     { value: 'DELETE', label: 'Deleted', prefixes: ['DELETE'] },
     { value: 'REPORTS', label: 'Reports and backups', prefixes: ['EXPORT_REPORT', 'BACKUP'] },
+    { value: 'BACKUPS', label: 'Backup and maintenance', prefixes: ['BACKUP', 'MAINTENANCE'] },
     { value: 'PRINT', label: 'Forms printed', prefixes: ['PRINT'] },
+    { value: 'UNLOCK', label: 'Force unlocks', prefixes: ['GRANT_PREREQUISITE', 'REVOKE_PREREQUISITE'] },
     { value: 'CURRICULUM', label: 'Curriculum steps', prefixes: ['ACTIVATE', 'RETIRE', 'RESTORE', 'PUBLISH', 'COPY'] },
 ];
 
@@ -394,6 +396,16 @@ function entrySummary(row) {
         return [name, how, rows].filter(Boolean).join(' · ');
     }
     if (row?.action === 'BACKUP_DATA_READ') return `Database read for a backup (${Number(v.tables) || 0} tables)`;
+    if (row?.action === 'BACKUP_COMPLETED') {
+        return ['Backup saved', v.rows != null ? `${Number(v.rows)} rows` : '', v.tables != null ? `${Number(v.tables)} tables` : '', v.file_name ?? ''].filter(Boolean).join(' · ');
+    }
+    if (row?.action === 'BACKUP_FAILED') return `Backup failed: ${v.reason ?? 'no reason recorded'}`;
+    if (row?.action === 'BACKUP_CHECKED') {
+        return ['Backup file checked', v.result ?? '', v.file_name ?? ''].filter(Boolean).join(' · ');
+    }
+    if (row?.action === 'MAINTENANCE_CLEANUP') {
+        return `Nightly cleanup: ${Number(v.removed) || 0} item${Number(v.removed) === 1 ? '' : 's'} removed`;
+    }
     return changeSummary(changesOf(row)).text;
 }
 

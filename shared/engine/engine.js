@@ -403,13 +403,44 @@ function unlockImpact(subjectId, facts, kb) {
 /* ---- main entry point ---- */
 
 /*
+ * curriculumLimits(subjects)
+ *
+ * The unit limits come from the curriculum itself; nobody types them in.
+ *   maxUnits     - the units of the heaviest regular semester (1st or 2nd).
+ *                  A curriculum with only other terms uses its heaviest one.
+ *   targetUnits  - every subject placed in a semester: the whole degree.
+ * Optional catalogue electives (no year level) and retired subjects do not
+ * count. maxUnitsGraduating equals maxUnits: there is no extra allowance.
+ * An empty curriculum returns {}: there is nothing in it to enrol in.
+ */
+function curriculumLimits(subjects) {
+    const placed = (subjects ?? []).filter(s => s.year_level != null && s.is_active !== false);
+    const perTerm = new Map();
+    for (const s of placed) {
+        const key = `${s.year_level}.${s.term}`;
+        perTerm.set(key, (perTerm.get(key) ?? 0) + (Number(s.units) || 0));
+    }
+    const all = [...perTerm];
+    const regular = all.filter(([key]) => /\.[12]$/.test(key));
+    const heaviest = Math.max(0, ...(regular.length ? regular : all).map(([, units]) => units));
+    if (!heaviest) return {};
+    return {
+        maxUnits: heaviest,
+        maxUnitsGraduating: heaviest,
+        targetUnits: placed.reduce((t, s) => t + (Number(s.units) || 0), 0),
+    };
+}
+
+/*
  * assess(student, records, knowledgeBase, options)
  *
  *   student  - university_student row
  *   records  - academic_record rows, one per attempt
  *   kb       - { subjects, rules, offerings }
  *   options  - { maxUnits, maxUnitsGraduating, term, respectOfferings,
- *                yearGate (false turns the year gate off), gateFromYear }
+ *                yearGate (false turns the year gate off), gateFromYear,
+ *                unlocked (subject ids the Dean force-unlocked for this
+ *                student this term, db/135) }
  *
  * totalUnits is the degree's own units: subjects placed in a semester
  * (elective slots included), not the optional catalogue entries, and not
@@ -491,13 +522,26 @@ function assess(student, records, knowledgeBase, options = {}) {
         };
     };
 
+    const allRulesFor = (id) => {
+        const own = rulesBySubject.get(id) ?? [];
+        const gate = gateFor(id);
+        return gate ? [...own, gate] : own;
+    };
+
+    /* Force unlock (db/135). For an unlocked subject every group of
+       conditions is dropped (prerequisites, written standing rules and the
+       year gate) except a group that holds a co-requisite: subjects that
+       must be taken together still must be. */
+    const unlocked = new Set(options.unlocked ?? []);
+    const keptRules = (id) => {
+        const own = allRulesFor(id);
+        const together = new Set(own.filter(r => r.requirement_type === CO_REQUISITE).map(r => r.rule_group ?? 1));
+        return own.filter(r => together.has(r.rule_group ?? 1));
+    };
+
     const kb = {
         subjects, byId,
-        rulesFor: (id) => {
-            const own = rulesBySubject.get(id) ?? [];
-            const gate = gateFor(id);
-            return gate ? [...own, gate] : own;
-        },
+        rulesFor: (id) => (unlocked.has(id) ? keptRules(id) : allRulesFor(id)),
         dependentsOf: (id) => dependents.get(id) ?? [],
     };
 
@@ -633,6 +677,15 @@ function assess(student, records, knowledgeBase, options = {}) {
                 .filter(c => c.alongside)
                 .map(c => ({ id: c.subjectId, code: c.code, title: c.title })),
         };
+
+        /* What the unlock actually skipped: the groups that would still be
+           unmet without it. Nothing skipped means the student qualified anyway. */
+        if (unlocked.has(subject.id)) {
+            const waived = evaluateSubject(subject, allRulesFor(subject.id), factsTogether, byId).trace
+                .filter(g => !g.met)
+                .flatMap(g => g.conditions.filter(c => !c.met));
+            if (waived.length) entry.override = { waived };
+        }
 
         if (satisfied) {
             eligible.push(entry);
@@ -855,6 +908,10 @@ function scoreSubject(entry, facts) {
 }
 
 function recommendationReason(entry, facts) {
+    if (entry.override) {
+        return 'Unlocked by your Dean for this term.';
+    }
+
     if (entry.alongside && entry.alongside.length) {
         return `Taken together with ${entry.alongside.map(a => a.code).join(' and ')}: both are enrolled in the same term.`;
     }
@@ -914,6 +971,7 @@ function explain(entry) {
 
 return {
     assess,
+    curriculumLimits,
     buildFacts,
     evaluateSubject,
     chainForward,

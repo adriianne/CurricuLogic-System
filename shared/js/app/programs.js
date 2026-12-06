@@ -24,13 +24,13 @@
 let PROGRAMS = new Map();   // id -> { id, code, name, college }
 let loaded = false;
 
-async function load(client) {
-    if (loaded) return PROGRAMS;
+async function load(client, { force = false } = {}) {
+    if (loaded && !force) return PROGRAMS;
     if (!client) return PROGRAMS;
 
     const { data, error } = await client
         .from('program')
-        .select('id, code, name, college, max_units, max_units_graduating, target_units');
+        .select('id, code, name, college');
 
     if (error) {
         console.warn('programs: could not load the programme list.', error.message);
@@ -71,17 +71,6 @@ const nameOf = (id, fallback = '—') => PROGRAMS.get(id)?.name ?? fallback;
 const codeOf = (id, fallback = '—') => PROGRAMS.get(id)?.code ?? fallback;
 const collegeOf = (id, fallback = '') => PROGRAMS.get(id)?.college ?? fallback;
 
-/* Unit limits for a programme. Falls back to the BSIT numbers the system
-   used before limits were per-programme, so an unknown id still works. */
-const limitsOf = (id) => {
-    const p = PROGRAMS.get(id);
-    return {
-        maxUnits:           p?.max_units ?? 24,
-        maxUnitsGraduating: p?.max_units_graduating ?? 27,
-        targetUnits:        p?.target_units ?? 176,
-    };
-};
-
-window.CurriculogicPrograms = { load, seed, list, nameOf, codeOf, collegeOf, limitsOf, fallbackProspectus };
+window.CurriculogicPrograms = { load, seed, list, nameOf, codeOf, collegeOf, fallbackProspectus };
 
 })();

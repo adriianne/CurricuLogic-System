@@ -26,8 +26,8 @@ describe('where the Department count comes from', () => {
         assert.ok(load.includes('if (s && f.faculty_staff?.is_approved === true) s.faculty++; }'));
         assert.ok(load.includes('if (s && r.registrar_staff?.is_approved === true) s.registrar++; }'));
     });
-    test('the cap shown is still one Department account per programme', () => {
-        assert.ok(js.includes('department: 1 }') || /ROLE_LIMIT = \{[^}]*department: 1/.test(js));
+    test('the count is shown on its own, with no limit beside it (db/134)', () => {
+        assert.ok(js.includes('<td class="prog-num">${st.department}</td>'));
     });
 });
 

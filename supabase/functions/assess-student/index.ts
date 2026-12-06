@@ -96,7 +96,7 @@ serve(async (req) => {
     const { data: program } = student.program_id == null
       ? { data: null }
       : await db.from("program")
-          .select("id, code, name, max_units, max_units_graduating, target_units")
+          .select("id, code, name")
           .eq("id", student.program_id).maybeSingle();
 
     const who = {
@@ -198,6 +198,12 @@ serve(async (req) => {
       ? null
       : { timeOfDay: prefRow.time_of_day, load: prefRow.load, compact: prefRow.compact === true };
 
+    // Force unlocks for this student this term (db/135). Optional: an unreadable table unlocks nothing.
+    const { data: unlockRows } = await db.from("prerequisite_override")
+      .select("subject_id")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+    const unlocked = (unlockRows ?? []).map((r: { subject_id: number }) => r.subject_id);
+
     const out = core.assessStudent(
       { engine, preferences, explain, SC, edp },
       {
@@ -205,7 +211,7 @@ serve(async (req) => {
         records: recordsRes.data ?? [],
         subjects: subjects ?? [],
         rules: rulesRes.data ?? [],
-        offerings, term, year, prefs,
+        offerings, term, year, prefs, unlocked,
         approvedRequests: approvedRes.error ? [] : (approvedRes.data ?? []),
         reportedFullOfferingIds: reportedRes.error
           ? []

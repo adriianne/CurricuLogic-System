@@ -51,7 +51,8 @@ const ESCAPED_RE   = /\b(?:esc|escapeHtml)\s*\(/;
    what it starts with, after its spaces are collapsed. */
 const CONSTANT = 'a fixed label written in the code, never typed or uploaded';
 const SAFE = [
-    ['features/admin/admindashboard.js',          'capCell(',                'a number and a role limit'],
+    ['features/admin/admindashboard.js',          'st.department',           'a count of accounts, a number'],
+    ['features/admin/admindashboard.js',          'text(b.',                 'text() in backupHistoryTable escapes its value'],
     ['features/admin/admindashboard.js',          'rolePills',               'pills built only from counts (numbers) and fixed words'],
     ['features/admin/admindashboard.js',          'tile(',                   'the backup tile escapes its own value and label'],
     ['features/admin/admindashboard.js',          'backupChart(',            'backupChart escapes every area label; the rest are numbers'],

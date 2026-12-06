@@ -50,6 +50,9 @@
             <a href="#prospectus" data-view="prospectus">
                 <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Prospectus
             </a>
+            <a href="#programs" data-view="programs">
+                <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programs
+            </a>
             <a href="#profile" data-view="profile">
                 <i class="fa-solid fa-user" aria-hidden="true"></i> Profile
             </a>
@@ -389,6 +392,17 @@
             </section>
 
             <!-- Profile -->
+            <section class="view view-wide" id="view-programs" hidden>
+                <div class="page-head">
+                    <h1 class="page-title">Programs</h1>
+                    <p class="page-sub">
+                        The colleges and degree programmes of the university. The Registrar's Office adds and changes them;
+                        the Administrator then creates the accounts for each programme.
+                    </p>
+                </div>
+                <div id="programs-manager"></div>
+            </section>
+
             <section class="view view-wide" id="view-profile" hidden>
 
                 <div class="page-head">
@@ -503,12 +517,14 @@
 <script src="../../shared/js/app/idlesignout.js"></script>
 <script src="../../shared/js/app/systemconfig.js"></script>
 <script src="../../shared/js/app/programs.js"></script>
+<script src="../../shared/js/app/programmanager.js"></script>
 <script src="../../shared/js/app/programswitch.js"></script>
 <script src="../../shared/js/enrolment/requeststatus.js"></script>
 <script src="../../shared/js/enrolment/requestref.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>
 <script src="../../shared/engine/engine.js"></script>
+<script src="../../shared/js/enrolment/unlocks.js"></script>
 <script src="../../shared/js/curriculum/prospectusgrid.js"></script>
 <script src="../../shared/js/curriculum/curriculumprint.js"></script>
 <script src="../../shared/js/enrolment/advisingslip.js"></script>

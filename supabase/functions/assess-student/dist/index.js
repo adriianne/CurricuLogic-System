@@ -106,8 +106,8 @@ var require_core = __commonJS({
         records,
         { subjects, rules, offerings },
         {
-          maxUnits: program?.max_units ?? 24,
-          maxUnitsGraduating: program?.max_units_graduating ?? 27,
+          ...engine2.curriculumLimits(subjects),
+          unlocked: input.unlocked ?? [],
           term,
           respectOfferings: offerings.length > 0
         }
@@ -280,8 +280,8 @@ var require_core2 = __commonJS({
         records,
         { subjects, rules, offerings },
         {
-          maxUnits: program?.max_units ?? 24,
-          maxUnitsGraduating: program?.max_units_graduating ?? 27,
+          ...engine2.curriculumLimits(subjects),
+          unlocked: input.unlocked ?? [],
           term,
           respectOfferings: offerings.length > 0
         }
@@ -307,6 +307,9 @@ var require_core2 = __commonJS({
           const why = entry.scheduleState === "not-run" ? "The department is not running this subject this term." : entry.subject.year_level == null ? "No section is open for this elective this term." : "This subject belongs to another semester and has no section this term.";
           return { ...no(why), unavailable: true };
         }
+        if (base.offeringId == null) {
+          return { ...no(`No section is posted for ${entry.subject.code} yet.`), unavailable: true, noSection: true };
+        }
         const missing = (entry.alongside ?? []).filter((a) => !picked.has(a.id));
         if (missing.length) {
           return no(`${entry.subject.code} must be taken together with ${missing.map((m) => m.code).join(" and ")}. Add it to the same request.`);
@@ -317,7 +320,26 @@ var require_core2 = __commonJS({
         return { ...base, valid: true, reason: null };
       });
     }
-    module.exports = { lockedSubjectIds, evaluateSelections, submissionLimit, MAX_PER_DAY, MIN_GAP_SECONDS };
+    function describeSubmitError(message) {
+      const m = String(message ?? "");
+      let hit;
+      if (hit = m.match(/ALREADY_SUBMITTED:(.*)$/)) {
+        const codes = hit[1].trim();
+        return { status: 409, error: codes ? `Already submitted and awaiting a decision: ${codes}. Refresh Build Your Plan and try again.` : "One or more selected subjects already have a request awaiting a decision. Refresh Build Your Plan and try again." };
+      }
+      if (hit = m.match(/RATE_GAP:(\d+)/)) {
+        const wait = Number(hit[1]);
+        return { status: 429, error: `Please wait ${wait} second${wait === 1 ? "" : "s"} before sending another request.` };
+      }
+      if (hit = m.match(/RATE_DAY:(\d+)/)) {
+        const hours = Number(hit[1]);
+        return { status: 429, error: `You have already sent ${MAX_PER_DAY} requests in the last 24 hours. Try again in about ${hours} hour${hours === 1 ? "" : "s"}, or talk to your adviser.` };
+      }
+      if (/NOT_A_STUDENT/.test(m)) return { status: 403, error: "No student record found for this account." };
+      if (/NO_ITEMS/.test(m)) return { status: 400, error: "Select at least one subject." };
+      return null;
+    }
+    module.exports = { lockedSubjectIds, evaluateSelections, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
   }
 });
 
@@ -530,6 +552,23 @@ var require_engine = __commonJS({
         }
         return Math.round(count * 10) / 10;
       }
+      function curriculumLimits(subjects) {
+        const placed = (subjects ?? []).filter((s) => s.year_level != null && s.is_active !== false);
+        const perTerm = /* @__PURE__ */ new Map();
+        for (const s of placed) {
+          const key = `${s.year_level}.${s.term}`;
+          perTerm.set(key, (perTerm.get(key) ?? 0) + (Number(s.units) || 0));
+        }
+        const all = [...perTerm];
+        const regular = all.filter(([key]) => /\.[12]$/.test(key));
+        const heaviest = Math.max(0, ...(regular.length ? regular : all).map(([, units]) => units));
+        if (!heaviest) return {};
+        return {
+          maxUnits: heaviest,
+          maxUnitsGraduating: heaviest,
+          targetUnits: placed.reduce((t, s) => t + (Number(s.units) || 0), 0)
+        };
+      }
       function assess(student, records, knowledgeBase, options = {}) {
         const kept = new Set(records.filter((r) => r.status === PASSED || r.status === ENROLLED).map((r) => r.subject_id));
         const subjects = (knowledgeBase.subjects ?? []).filter((s) => s.is_active !== false || kept.has(s.id));
@@ -576,14 +615,21 @@ var require_engine = __commonJS({
             implicit: true
           };
         };
+        const allRulesFor = (id) => {
+          const own = rulesBySubject.get(id) ?? [];
+          const gate = gateFor(id);
+          return gate ? [...own, gate] : own;
+        };
+        const unlocked = new Set(options.unlocked ?? []);
+        const keptRules = (id) => {
+          const own = allRulesFor(id);
+          const together = new Set(own.filter((r) => r.requirement_type === CO_REQUISITE).map((r) => r.rule_group ?? 1));
+          return own.filter((r) => together.has(r.rule_group ?? 1));
+        };
         const kb = {
           subjects,
           byId,
-          rulesFor: (id) => {
-            const own = rulesBySubject.get(id) ?? [];
-            const gate = gateFor(id);
-            return gate ? [...own, gate] : own;
-          },
+          rulesFor: (id) => unlocked.has(id) ? keptRules(id) : allRulesFor(id),
           dependentsOf: (id) => dependents.get(id) ?? []
         };
         const facts = buildFacts(student, records, subjects);
@@ -674,6 +720,10 @@ var require_engine = __commonJS({
                is met only because the other is taken in the same term. */
             alongside: trace.flatMap((g) => g.conditions).filter((c) => c.alongside).map((c) => ({ id: c.subjectId, code: c.code, title: c.title }))
           };
+          if (unlocked.has(subject.id)) {
+            const waived = evaluateSubject(subject, allRulesFor(subject.id), factsTogether, byId).trace.filter((g) => !g.met).flatMap((g) => g.conditions.filter((c) => !c.met));
+            if (waived.length) entry.override = { waived };
+          }
           if (satisfied) {
             eligible.push(entry);
           } else {
@@ -798,6 +848,9 @@ var require_engine = __commonJS({
         return score;
       }
       function recommendationReason(entry, facts) {
+        if (entry.override) {
+          return "Unlocked by your Dean for this term.";
+        }
         if (entry.alongside && entry.alongside.length) {
           return `Taken together with ${entry.alongside.map((a) => a.code).join(" and ")}: both are enrolled in the same term.`;
         }
@@ -833,6 +886,7 @@ var require_engine = __commonJS({
       }
       return {
         assess,
+        curriculumLimits,
         buildFacts,
         evaluateSubject,
         chainForward,
@@ -1785,7 +1839,7 @@ serve(async (req) => {
     if (student.is_approved !== true) {
       return json(403, { error: "This account is awaiting approval.", reason: "not_approved" });
     }
-    const { data: program } = student.program_id == null ? { data: null } : await db.from("program").select("id, code, name, max_units, max_units_graduating, target_units").eq("id", student.program_id).maybeSingle();
+    const { data: program } = student.program_id == null ? { data: null } : await db.from("program").select("id, code, name").eq("id", student.program_id).maybeSingle();
     const who = {
       studentId: student.student_id,
       name: [student.first_name, student.last_name].filter(Boolean).join(" "),
@@ -1851,6 +1905,8 @@ serve(async (req) => {
       prefRow = older.error ? null : older.data;
     }
     const prefs = !prefRow ? null : { timeOfDay: prefRow.time_of_day, load: prefRow.load, compact: prefRow.compact === true };
+    const { data: unlockRows } = await db.from("prerequisite_override").select("subject_id").eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+    const unlocked = (unlockRows ?? []).map((r) => r.subject_id);
     const out = import_core.default.assessStudent(
       { engine: import_engine.default, preferences: import_preferences.default, explain: import_eligibility_explanation.default, SC: import_scheduleconflicts.default, edp: import_edpresult.default },
       {
@@ -1863,6 +1919,7 @@ serve(async (req) => {
         term,
         year,
         prefs,
+        unlocked,
         approvedRequests: approvedRes.error ? [] : approvedRes.data ?? [],
         reportedFullOfferingIds: reportedRes.error ? [] : (reportedRes.data ?? []).map((x) => x.offering_id),
         inRequestIds: requestsRes.error ? [] : [...import_core2.default.lockedSubjectIds(requestsRes.data ?? [])]

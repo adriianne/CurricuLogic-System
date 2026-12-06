@@ -75,20 +75,6 @@ describe('db/130: a Restore needs a free seat', () => {
     });
 });
 
-describe('the admin page agrees with the database', () => {
-    test('the programmes dialog counts only active staff toward "Full"', () => {
-        assert.match(admin, /x\.is_approved === true && staffProgramIds\(x\)\.includes\(programId\)/);
-    });
-
-    test('a stopped person being edited is not blocked by "Full"', () => {
-        assert.match(admin, /PD\.staff\.is_approved !== false && used >= cap/);
-    });
-
-    test('moving a Department account counts only active accounts', () => {
-        assert.match(admin, /\.eq\('program_id', programId\)\.eq\('is_approved', true\)\.neq\('id', staff\.id\)/);
-    });
-});
-
 describe('the Programs table counts active accounts only', () => {
     test('each role reads its links together with the account status, and counts only active ones', () => {
         const load = admin.slice(admin.indexOf('async function loadPrograms()'), admin.indexOf('function renderPrograms()'));
@@ -98,7 +84,7 @@ describe('the Programs table counts active accounts only', () => {
         }
     });
 
-    test('a programme with only stopped faculty shows 0 / 10 (BSBA on 24 Nov 2026)', () => {
+    test('a programme with only stopped faculty shows 0 (BSBA on 24 Nov 2026)', () => {
         const links = Array.from({ length: 10 }, () => ({ program_id: 3, faculty_staff: { is_approved: false } }));
         let n = 0;
         for (const f of links) if (f.faculty_staff?.is_approved === true) n++;

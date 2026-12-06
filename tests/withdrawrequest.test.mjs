@@ -173,9 +173,9 @@ describe('the Faculty page', () => {
     test('a withdrawn plan opened by link is closed: a note, no approve or reject buttons, no overview', () => {
         assert.match(js, /const withdrawn = !!window\.CurriculogicRequestStatus\?\.withdrawn\(req\);/);
         assert.match(js, /Withdrawn by the student/);
-        assert.match(js, /renderRequestTable\(items, \{ closed: true \}\)/);
+        assert.match(js, /renderRequestTable\(items, \{ closed: true, unlocks \}\)/);
         assert.match(js, /\(withdrawn \? Promise\.resolve\(''\) : planOverviewHtml\(req, items\)\)/);
-        assert.match(js, /function renderRequestTable\(items, \{ closed = false \} = \{\}\) \{/);
+        assert.match(js, /function renderRequestTable\(items, \{ closed = false, unlocks = \[\] \} = \{\}\) \{/);
     });
     test('the queue and the count only ever ask for plans that are still "submitted"', () => {
         const q = js.slice(js.indexOf('async function loadRequestQueue'));

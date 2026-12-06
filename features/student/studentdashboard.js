@@ -59,12 +59,11 @@ let ACTIVE_PROSPECTUS_YEAR = null;   // its effective year, for the "not started
    sync with each other or with the actual scheduled term. */
 let CURRENT_TERM   = 1;
 let CURRENT_YEAR   = 2023;
-const MAX_UNITS    = 24;   // fallback only; per-programme limits come from unitLimits()
+const MAX_UNITS    = 24;   // only while no curriculum is loaded
 
-/* The student's programme decides the caps (program.max_units etc.). */
-function unitLimits(student) {
-    return window.CurriculogicPrograms?.limitsOf(student?.program_id)
-        ?? { maxUnits: MAX_UNITS, maxUnitsGraduating: 27, targetUnits: 176 };
+/* The unit limit comes from the student's curriculum: its heaviest regular semester. */
+function unitLimits() {
+    return { maxUnits: CurricuLogicEngine.curriculumLimits(KB?.subjects).maxUnits ?? MAX_UNITS };
 }
 
 /* Reads the live term/year once, at boot, before loadKB() or
@@ -683,11 +682,15 @@ async function runAssessment(student) {
 
     const kb = await loadKnowledgeBase(student);
 
+    // Subjects the Dean force-unlocked for this student this term (db/135).
+    const unlocks = PREVIEW ? [] : await window.Unlocks?.load(supabase, STUDENT_ROW_ID, { term: CURRENT_TERM, year: CURRENT_YEAR }) ?? [];
+
     return CurricuLogicEngine.assess(
         { id: STUDENT_ROW_ID, year_level: student.year_level },
         RECORDS,
         kb,
-        { maxUnits: unitLimits(student).maxUnits, maxUnitsGraduating: unitLimits(student).maxUnitsGraduating, term: CURRENT_TERM, respectOfferings: kb.offerings.length > 0 },
+        { ...CurricuLogicEngine.curriculumLimits(kb.subjects), term: CURRENT_TERM, respectOfferings: kb.offerings.length > 0,
+          unlocked: unlocks.map(u => u.subject_id) },
     );
 }
 
@@ -964,7 +967,8 @@ function termRow(e) {
     const inRequest = requestChipFor(e.subject.id);
     const chip = inRequest
         ? `<span class="pg-chip ${inRequest.chip}">${escapeHtml(inRequest.label)}</span>`
-        : (e.retake ? '<span class="pg-chip danger">Retake</span>' : '');
+        : (e.override ? '<span class="pg-chip open unlock-pill">Unlocked by Dean</span>'
+            : e.retake ? '<span class="pg-chip danger">Retake</span>' : '');
     // With a preference applied the section shown is the one it picked, and
     // the reason is stated; otherwise the first section, as before.
     const chosen = e.chosenSection
@@ -2366,6 +2370,7 @@ async function loadRequestPicker() {
                     <span class="req-clash" hidden></span>
                 </span>
                 <span class="req-units">${s.units ?? ''} units</span>
+                ${entry.override ? '<span class="pg-chip open unlock-pill">Unlocked by Dean</span>' : ''}
                 ${entry.retake ? '<span class="pg-chip danger">Retake</span>' : ''}
                 ${rejected ? `<span class="pg-chip danger">Previously rejected</span>` : ''}
             </label>`;
@@ -2474,7 +2479,7 @@ async function runAutoPlan(wishes = null, period = null) {
     autoPlanBusy = false;
 
     const suggestedIds = new Set((personalised()?.recommended ?? []).map(r => r.subject.id));
-    const cap = RESULT?.availableUnits ?? unitLimits(STUDENT).maxUnits;
+    const cap = RESULT?.availableUnits ?? unitLimits().maxUnits;
 
     // With wishes, other eligible subjects may fill what is left, but only up to the load size the
     // student saved (light / regular / full); no saved size means the plain limit.
@@ -2635,9 +2640,9 @@ function updateRequestCount() {
         .filter(entry => SELECTED_SUBJECT_IDS.has(entry.subject.id))
         .reduce((sum, entry) => sum + (Number(entry.subject.units) || 0), 0);
 
-    // The engine works out the cap for this student (24, or 27 in the
-    // final stretch) net of units already being carried.
-    const cap = RESULT?.availableUnits ?? unitLimits(STUDENT).maxUnits;
+    // The engine works out the cap for this student from their curriculum,
+    // net of units already being carried.
+    const cap = RESULT?.availableUnits ?? unitLimits().maxUnits;
     const overCap = units > cap;
 
     if (label) {
@@ -2968,7 +2973,7 @@ function edpNextStepsHtml(request) {
     const rejectedIds = new Set(rows.map(x => x.itemId));
     const kept = (request.request_item ?? []).filter(i => i.status === 'approved' && !rejectedIds.has(i.id));
     const keptUnits = kept.reduce((t, i) => t + (Number(i.subject?.units) || 0), 0);
-    const limit = Number(RESULT?.maxUnits) || unitLimits(STUDENT).maxUnits;
+    const limit = Number(RESULT?.maxUnits) || unitLimits().maxUnits;
     const room = Math.max(0, limit - keptUnits - (Number(RESULT?.enrolledUnits) || 0));
     const eligible = (RESULT?.eligible ?? []).filter(e => !SUBJECT_LOCKS.locked.has(e.subject.id));
 

@@ -90,7 +90,16 @@ describe('verify', () => {
         const v = await B.verify(made.text);
         assert.equal(v.ok, true, JSON.stringify(v.problems));
         assert.equal(v.info.rows, 1205);
-        assert.equal(v.info.tables, 32);
+        assert.equal(v.info.tables, 34);
+    });
+    test('a backup made before a newer table existed is still complete, with a note', async () => {
+        const f = JSON.parse((await B.create(fakeClient(sample()))).text);
+        delete f.tables.college;
+        delete f.counts.college;
+        f.sha256 = await B.sha256(JSON.stringify(f.tables));
+        const v = await B.verify(JSON.stringify(f));
+        assert.equal(v.ok, true, JSON.stringify(v.problems));
+        assert.match(v.warnings.join(' '), /before the table college existed/);
     });
     test('not JSON, and JSON that is not a backup', async () => {
         assert.equal((await B.verify('hello')).ok, false);
@@ -169,11 +178,11 @@ describe('restore SQL', () => {
         assert.match(B.sequenceSql('subject'), /pg_get_serial_sequence\('public\.subject', 'id'\).*max\(id\)/s);
         assert.match(B.sequenceSql('account_stop_log'), /'seq'.*max\(seq\)/s);
         for (const t of Object.keys(B.SEQUENCES)) assert.ok(B.TABLES.includes(t), t);
-        assert.equal(Object.keys(B.SEQUENCES).length, 18);
+        assert.equal(Object.keys(B.SEQUENCES).length, 20);
     });
     test('backupSql: numbered in restore order, empty tables skipped, triggers switched off first', () => {
         const out = B.backupSql({ tables: { program: [{ id: 1 }], subject: [{ id: 1 }], university_student: [{ id: 'a' }], request: [] } });
-        assert.deepEqual(out.map((o) => o.name), ['01_program.sql', '07_subject.sql', '11_university_student.sql']);
+        assert.deepEqual(out.map((o) => o.name), ['02_program.sql', '08_subject.sql', '12_university_student.sql']);
         assert.ok(out[0].sql.includes('session_replication_role = replica'));
         assert.ok(out[0].sql.includes('setval'));
         assert.ok(!out[2].sql.includes('setval'));
@@ -190,8 +199,8 @@ describe('the command-line tool', () => {
         writeFileSync(join(dir, 'b.json'), made.text);
         const r = run(join(dir, 'b.json'), join(dir, 'out'));
         assert.equal(r.status, 0, r.stderr);
-        assert.deepEqual(readdirSync(join(dir, 'out')).sort(), ['00_README.txt', '01_program.sql', '07_subject.sql', '11_university_student.sql']);
-        assert.match(readFileSync(join(dir, 'out', '00_README.txt'), 'utf8'), /07_subject\.sql {2}\(1203 rows\)/);
+        assert.deepEqual(readdirSync(join(dir, 'out')).sort(), ['00_README.txt', '02_program.sql', '08_subject.sql', '12_university_student.sql']);
+        assert.match(readFileSync(join(dir, 'out', '00_README.txt'), 'utf8'), /08_subject\.sql {2}\(1203 rows\)/);
     });
     test('refuses a changed file, unless --force', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'bk-'));
@@ -204,7 +213,7 @@ describe('the command-line tool', () => {
         assert.ok(!existsSync(join(dir, 'out')));
         const forced = run(join(dir, 'b.json'), join(dir, 'out'), '--force');
         assert.equal(forced.status, 0);
-        assert.ok(existsSync(join(dir, 'out', '01_program.sql')));
+        assert.ok(existsSync(join(dir, 'out', '02_program.sql')));
     });
     test('no file given: a usage message', () => {
         const r = run();
@@ -231,10 +240,12 @@ describe('the Admin page and the migration', () => {
         assert.ok(js.includes("window.ReportFile?.setClient(supabase);"));
         assert.ok(js.includes("made.text, 'application/json', { bom: false }"));
         assert.ok(js.includes("window.ReportFile.logExport('backup', 'file', null, made.rows)"));
-        assert.ok(js.includes("eq('new_values->>report', 'backup')"));
+        assert.ok(js.includes('.or(window.DatabaseBackup.HISTORY_FILTER)'));
+        assert.match(B.HISTORY_FILTER, /new_values->>report\.eq\.backup/);       // older backups, ended by an export row (db/136)
     });
     test('the table list is the same in the page module and in the database function', () => {
-        const m = /_backup_table_list\(\)[\s\S]*?select array\[([\s\S]*?)\]::text\[\]/.exec(sql);
+        // db/135 and db/137 replaced the list when they added tables
+        const m = /_backup_table_list\(\)[\s\S]*?select array\[([\s\S]*?)\]::text\[\]/.exec(read('db/137_registrar_programs.sql'));
         const fromSql = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
         assert.deepEqual(fromSql, B.TABLES);
     });
@@ -276,8 +287,8 @@ describe('what is inside a file (summarize and preview)', () => {
 
     test('every table is in exactly one area, and every table has a plain name', () => {
         const all = B.AREAS.flatMap((a) => a.tables);
-        assert.equal(all.length, 32);
-        assert.equal(new Set(all).size, 32);
+        assert.equal(all.length, 34);
+        assert.equal(new Set(all).size, 34);
         for (const t of B.TABLES) {
             assert.ok(all.includes(t), t);
             assert.ok(B.TABLE_LABELS[t], t);
@@ -285,9 +296,9 @@ describe('what is inside a file (summarize and preview)', () => {
         }
         assert.equal(B.AREAS.length, 6);
     });
-    test('the summary lists all 32 tables, in area order, with their row counts', () => {
+    test('the summary lists all 34 tables, in area order, with their row counts', () => {
         const s = B.summarize(file(), { bytes: 4096 });
-        assert.equal(s.tables.length, 32);
+        assert.equal(s.tables.length, 34);
         assert.equal(s.tables.find((t) => t.name === 'university_student').rows, 2);
         assert.equal(s.tables.find((t) => t.name === 'university_student').label, 'Students');
         assert.equal(s.tables.find((t) => t.name === 'subject_offering').rows, 0);            // a table the file does not hold is empty, not missing
@@ -326,7 +337,7 @@ describe('what is inside a file (summarize and preview)', () => {
             const s = B.summarize(f);
             assert.equal(s.totalRows, 0);
             assert.deepEqual(s.facts, []);
-            assert.equal(s.tables.length, 32);
+            assert.equal(s.tables.length, 34);
         }
     });
 

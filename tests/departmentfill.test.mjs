@@ -95,7 +95,7 @@ describe('wiring on the Create account page', () => {
         assert.ok(fn.includes('if (next) box.value = next;'));
     });
     test('the programme list the page loads carries the college', () => {
-        assert.ok(/from\('program'\)\.select\('id, code, name, college,/.test(js));
+        assert.ok(/from\('program'\)\.select\('id, code, name, college'/.test(js));
     });
     test('creating an account still reads the box as before (a blank registrar box is still the Registrar\'s office)', () => {
         assert.ok(js.includes("if (role === 'registrar') return { value: 'Office of the Registrar' };"));

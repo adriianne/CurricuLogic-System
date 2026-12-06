@@ -77,7 +77,7 @@ describe('the longer note gives way to the banner, and its footer is one short l
     const flaggedOnly = [row(1, 'A', 'approved', null), row(2, 'IT-WEBDEV11', 'flagged', 'CC-INTCOM11 must be passed first.', sched('F', '08:00:00', '11:00:00'))];
     test('the page shows the banner OR the note, never both', () => {
         const js = read('features/faculty/facultydashboard.js');
-        assert.match(js, /: \(finish \|\| note\) \+ renderRequestTable\(items\);/);   // (a withdrawn plan shows its own closed note instead)
+        assert.match(js, /: \(finish \|\| note\) \+ renderRequestTable\(items, \{ unlocks \}\);/);   // (a withdrawn plan shows its own closed note instead)
     });
     test('the attention note still works on its own, when the banner is not shown', () => {
         const withReady = [row(1, 'A', 'valid', null, sched('MW', '08:00:00', '09:30:00')), row(2, 'B', 'flagged', 'Prereq missing.', sched('F', '08:00:00', '11:00:00'))];
