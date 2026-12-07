@@ -14,8 +14,8 @@ declare
     v_first   text := '<<First name>>';
     v_last    text := '<<Last name>>';
     v_email   text := lower('<<researcher e-mail>>');
-    v_pass    text := '<<A strong password, 12+ characters with a letter, a number and a symbol>>';
-    v_emp     text := 'SUP-01';
+    v_pass    text :='<<A strong password, 12+ characters with a letter, a number and a symbol>>';
+    v_emp     text := 'SUP-001';
     v_uid     uuid := gen_random_uuid();
 begin
     if v_first like '<<%' or v_last like '<<%' or v_email like '<<%' or v_pass like '<<%' then

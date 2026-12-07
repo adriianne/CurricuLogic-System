@@ -247,3 +247,11 @@ describe('the footer', () => {
         assert.doesNotThrow(() => read('features/auth/html/privacynotice.html'));
     });
 });
+
+describe('the bootstrap script fits the table', () => {
+    test('its employee ID passes the SUP- rule of the table (SUP- and 3 to 12 letters or digits)', () => {
+        const id = /v_emp\s+text := '([^']*)'/.exec(boot)[1];
+        assert.ok(/^SUP-[A-Z0-9]{3,12}$/.test(id), id);
+        assert.ok(sql.includes("employee_id ~ '^SUP-[A-Z0-9]{3,12}$'"));
+    });
+});
