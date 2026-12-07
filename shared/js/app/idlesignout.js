@@ -40,6 +40,7 @@ const MINUTE = 60 * 1000;
 /* Minutes without activity before sign-out, by role. */
 const LIMIT_MINUTES = {
     system_administrator: 15,
+    super_administrator:  15,
     registrar_staff:      30,
     department_staff:     30,
     faculty_staff:        30,

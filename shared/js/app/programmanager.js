@@ -184,16 +184,15 @@ const SAMPLE = {
     colleges: [{ id: 1, name: 'College of Computer Studies' }, { id: 2, name: 'College of Nursing' }],
     programs: [{ id: 1, code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' },
         { id: 2, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing' }],
-    deans: [{ program_id: 1, department_staff: { first_name: 'Pedro', last_name: 'Reyes', is_approved: true } }],
+    deans: [{ program_id: 1, dean_name: 'Pedro Reyes' }],
 };
 
-/* department_program rows, each with its account -> Map(programme id -> ['Pedro Reyes', ...]). Stopped accounts are left out. */
+/* program_deans() rows (db/138: a programme and the NAME of an active Dean, nothing else) -> Map(programme id -> ['Pedro Reyes', ...]).
+   A Registrar cannot read the Department accounts themselves, so this function is the only source. */
 function deanMap(rows) {
     const map = new Map();
     for (const r of rows ?? []) {
-        const d = r.department_staff;
-        if (!d || d.is_approved !== true) continue;
-        const name = [d.first_name, d.last_name].filter(Boolean).join(' ').trim() || 'Unnamed';
+        const name = String(r.dean_name ?? '').trim() || 'Unnamed';
         map.set(r.program_id, [...(map.get(r.program_id) ?? []), name]);
     }
     for (const [id, names] of map) map.set(id, [...new Set(names)].sort((a, b) => a.localeCompare(b)));
@@ -224,8 +223,9 @@ async function mount(el, { client, onChange = () => {} }) {
         const [p, c, d] = await Promise.all([
             client.from('program').select('id, code, name, college').order('code'),
             client.from('college').select('id, name').order('name'),
-            // read-only; if it cannot be read the page still works and the Dean column shows a dash
-            client.from('department_program').select('program_id, department_staff(first_name, last_name, is_approved)'),
+            // read-only, and only the Dean's name (db/138). If it cannot be read the page still works and the column shows a dash,
+            // never "Needs a Dean": not being able to look is not the same as there being nobody.
+            client.rpc('program_deans'),
         ]);
         if (p.error || c.error) {
             console.warn('programmes page:', (p.error ?? c.error).message);

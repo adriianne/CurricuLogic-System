@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- Content-Security-Policy: what this page may load and run. Keep identical on every page (tests/csp.test.mjs); explained in docs/SECURITY-OPERATIONS.md. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://kibleqlooeaetpbelhve.supabase.co; connect-src 'self' https://kibleqlooeaetpbelhve.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+    <meta name="robots" content="noindex, nofollow">
+
+    <title>Super Admin — CurricuLogic</title>
+
+    <link rel="icon" type="image/png" href="../../assets/CurriculogicLogo.png">
+    <script src="../../shared/js/app/themeinit.js"></script>
+    <link rel="stylesheet" href="../../shared/css/dashboard.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap">
+    <link rel="stylesheet" href="../../shared/css/dashboard-paper.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" integrity="sha384-PPIZEGYM1v8zp5Py7UjFb79S58UeqCL9pYVnVPURKEqvioPROaVAJKKLzvH2rDnI" crossorigin="anonymous">
+</head>
+<body class="theme-paper" data-idle-role="super_administrator">
+
+<div class="shell" id="shell">
+
+    <div class="scrim" id="scrim"></div>
+
+    <aside class="sidebar">
+        <div class="side-brand">
+            <img src="../../assets/CurriculogicLogo.png" alt="" width="1024" height="576">
+            <span class="brand-text"><span class="brand-c">C</span>urricu<span class="brand-logic">Logic</span></span>
+        </div>
+
+        <p class="side-role">Super Admin</p>
+
+        <nav class="side-nav" aria-label="Main">
+            <a href="#administrators" data-view="administrators" class="active">
+                <i class="fa-solid fa-user-shield" aria-hidden="true"></i> Administrators
+            </a>
+            <a href="#activity" data-view="activity">
+                <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Activity log
+            </a>
+        </nav>
+
+        <p class="side-foot">University of Cebu</p>
+    </aside>
+
+    <div class="main">
+
+        <header class="topbar">
+            <button class="menu-toggle" id="menu-toggle" aria-label="Open menu">
+                <i class="fa-solid fa-bars" aria-hidden="true"></i>
+            </button>
+
+            <span class="topbar-title" id="topbar-title">Administrators</span>
+
+            <div class="topbar-user">
+                <span class="avatar" id="avatar">–</span>
+                <span class="user-meta">
+                    <span class="user-name" id="user-name"><span class="skeleton"></span></span>
+                    <span class="user-sub" id="user-sub">Super Admin</span>
+                </span>
+                <button type="button" class="btn-theme" id="theme-toggle" aria-label="Switch to dark mode" title="Dark mode" aria-pressed="false">
+                    <i class="fa-solid fa-moon" aria-hidden="true"></i>
+                </button>
+                <button class="btn-logout" id="logout">
+                    <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                    <span>Log out</span>
+                </button>
+            </div>
+        </header>
+
+        <div class="content">
+
+            <section class="view view-wide" id="view-administrators">
+
+                <div class="page-head">
+                    <h1 class="page-title">Administrators</h1>
+                    <p class="page-sub">
+                        Set up the University Administrator, and stop or restore one if needed. This account is only for setting up the school:
+                        it cannot see students, grades, requests, schedules or backups.
+                    </p>
+                </div>
+
+                <div id="sa-root"><p class="dim">Loading.</p></div>
+
+            </section>
+
+            <section class="view view-wide" id="view-activity" hidden>
+
+                <div class="page-head">
+                    <h1 class="page-title">Activity log</h1>
+                    <p class="page-sub">
+                        Every time an Administrator account was created, stopped or restored, with the date and the reason.
+                    </p>
+                </div>
+
+                <div id="sa-activity-root"><p class="dim">Loading.</p></div>
+
+            </section>
+
+        </div>
+
+        <footer class="sa-footer">
+            <span class="sa-footer-brand"><span class="brand-c">C</span>urricu<span class="brand-logic">Logic</span> · Super Admin</span>
+            <span>&copy; 2026 CurricuLogic. A capstone project of the College of Computer Studies, University of Cebu.</span>
+            <span class="sa-footer-links">
+                <a href="../auth/html/privacynotice.html">Privacy notice</a>
+                <span aria-hidden="true">·</span>
+                <span>This account manages Administrators only. It cannot see student data.</span>
+            </span>
+        </footer>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
+<script src="../../shared/js/app/config.js"></script>
+<script src="../../shared/js/app/idlesignout.js"></script>
+<script src="../../shared/js/accounts/passwordrules.js"></script>
+<script src="../../shared/js/accounts/namerules.js"></script>
+<script src="../../shared/js/accounts/emailrules.js"></script>
+<script src="../../shared/js/app/forcepasswordchange.js"></script>
+<script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/superadmin.js"></script>
+<script src="superadmindashboard.js"></script>
+</body>
+</html>

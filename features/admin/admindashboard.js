@@ -2370,6 +2370,9 @@ function checkBulkRows(rows) {
             if (yearText && !/^[1-4]$/.test(yearText)) { fail('Year level must be 1 to 4, or left blank.'); continue; }
         }
 
+        // db/139: an Administrator is created by the Super Admin only (the database refuses it here too).
+        if (role === 'admin') { fail('An administrator account can only be created by the Super Admin, not from this page. Remove this row.'); continue; }
+
         // Every role except admin belongs to exactly one programme (db/030).
         if (role !== 'admin') {
             const pc = resolveProgramCode(gate.value ?? (r.program_code || ''));

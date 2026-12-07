@@ -50,9 +50,10 @@ const ROLES = {
     registrar_staff:      { label: 'Registrar Staff',      table: 'registrar_staff',      home: '../../registrar/registrardashboard.html' },
     department_staff:     { label: 'Department Staff',     table: 'department_staff',     home: '../../department/departmentdashboard.html' },
     system_administrator: { label: 'System Administrator', table: 'system_administrator', home: '../../admin/admindashboard.html' },
+    super_administrator:  { label: 'Super Administrator',  table: 'super_administrator',  home: '../../superadmin/superadmindashboard.html' },
 };
 
-const NO_PERSIST = ['registrar_staff', 'department_staff', 'system_administrator'];
+const NO_PERSIST = ['registrar_staff', 'department_staff', 'system_administrator', 'super_administrator'];
 const GENERIC_FAIL = 'Invalid username or password.';
 
 /* What each login page accepts in the username box:

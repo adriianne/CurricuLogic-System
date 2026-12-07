@@ -26,6 +26,7 @@ const AUTH_ROLE_BUCKET = {
     registrar_staff:      'staff',
     department_staff:     'staff',
     system_administrator: 'admin',
+    super_administrator:  'admin',   // db/139: signs in on the same page, so the same bucket
 };
 
 // roleKeys: an array of ROLES keys (see auth.js), or omitted/empty for
