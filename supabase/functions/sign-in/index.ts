@@ -9,7 +9,7 @@
 // gets a session or the same generic failure. The email is never sent back.
 //
 // Body: { identifier, password }
-//   identifier: school email, uc-<digits> (students) or EMP-<id> (staff)
+//   identifier: school email, uc-<digits> (students), EMP-<id> (staff) or SUP-<id> (the Super Admin, db/140)
 // Returns 200 { session: { access_token, refresh_token, expires_in, expires_at,
 //                          token_type } }
 //         401 { error: "Invalid username or password." }   (any failure at all)
@@ -54,6 +54,8 @@ const LOCK_MESSAGE = "Too many failed attempts. Please wait 15 minutes and try a
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_ID = /^uc-\d{1,8}$/i;
 const STAFF_ID = /^emp-(?=[a-z0-9-]{1,12}$)[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+// db/140: the Super Admin's ID (SUP-001). Administrators (SYS-...) are still reached by e-mail only.
+const SUPER_ID = /^sup-[a-z0-9]{3,12}$/i;
 
 // Used when an ID matches no account, so an unknown ID still costs one real
 // password check and cannot be told apart by how long the answer takes.
@@ -82,7 +84,7 @@ serve(async (req) => {
     if (identifier.length > MAX_IDENTIFIER || password.length > MAX_PASSWORD) return fail();
 
     const isEmail = EMAIL.test(identifier);
-    if (!isEmail && !STUDENT_ID.test(identifier) && !STAFF_ID.test(identifier)) return fail();
+    if (!isEmail && !STUDENT_ID.test(identifier) && !STAFF_ID.test(identifier) && !SUPER_ID.test(identifier)) return fail();
 
     let email = isEmail ? identifier : DECOY_EMAIL;
 

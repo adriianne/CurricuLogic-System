@@ -60,12 +60,14 @@ const GENERIC_FAIL = 'Invalid username or password.';
      student page  -> school email or uc-1234567
      staff page    -> school email or EMP-00123
      admin page    -> email only
+     super admin   -> email or SUP-001 (db/140)
    A page with no data-allowed-roles accepts every shape. The server
    (sign-in edge function) enforces the same shapes; this only gives a useful
    message before anything is sent. Returns null when the shape is fine. */
 const EMAIL_SHAPE   = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const STUDENT_SHAPE = /^uc-\d{1,8}$/i;
 const STAFF_SHAPE   = /^emp-(?=[a-z0-9-]{1,12}$)[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+const SUPER_SHAPE   = /^sup-[a-z0-9]{3,12}$/i;   // db/140: the Super Admin's ID (SUP-001)
 const STAFF_ROLES   = ['faculty_staff', 'registrar_staff', 'department_staff'];
 
 function identifierProblem(identifier) {
@@ -74,9 +76,13 @@ function identifierProblem(identifier) {
     const roles = PAGE_ALLOWED_ROLES;
     const takesStudentId = !roles || roles.includes('university_student');
     const takesStaffId   = !roles || roles.some(r => STAFF_ROLES.includes(r));
+    const takesSuperId   = !roles || roles.includes('super_administrator');
 
     if (takesStudentId && STUDENT_SHAPE.test(identifier)) return null;
     if (takesStaffId   && STAFF_SHAPE.test(identifier))   return null;
+    if (takesSuperId   && SUPER_SHAPE.test(identifier))   return null;
+
+    if (takesSuperId && roles && !takesStudentId && !takesStaffId) return 'Enter your e-mail address or your Super Admin ID (for example SUP-001).';
 
     if (takesStudentId && !takesStaffId) return 'Enter your school email or your student ID (for example uc-24001187).';
     if (takesStaffId && !takesStudentId) return 'Enter your school email or your employee ID (for example EMP-00123).';
