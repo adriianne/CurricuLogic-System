@@ -84,15 +84,26 @@ describe('the college name is strict', () => {
 
 describe('the Dean column (read-only)', () => {
     const rows = [
-        { program_id: 1, department_staff: { first_name: 'Pedro', last_name: 'Reyes', is_approved: true } },
-        { program_id: 1, department_staff: { first_name: 'Ana', last_name: 'Cruz', is_approved: true } },
-        { program_id: 1, department_staff: { first_name: 'Old', last_name: 'Dean', is_approved: false } },
-        { program_id: 2, department_staff: null },
+        { program_id: 1, dean_name: 'Pedro Reyes' },
+        { program_id: 1, dean_name: 'Ana Cruz' },
+        { program_id: 1, dean_name: 'Ana Cruz' },
+        { program_id: 3, dean_name: '' },
     ];
-    test('lists the active Deans of each programme, by name, and leaves out stopped accounts', () => {
+    test('lists the Deans of each programme by name, once each, in order', () => {
         const map = PM.deanMap(rows);
         assert.deepEqual(map.get(1), ['Ana Cruz', 'Pedro Reyes']);
+        assert.deepEqual(map.get(3), ['Unnamed']);
         assert.equal(map.get(2), undefined);
+    });
+    test('the page reads the Deans only through program_deans(), never the Department accounts (a Registrar cannot read them)', () => {
+        const src = read('shared/js/app/programmanager.js');
+        assert.match(src, /client\.rpc\('program_deans'\)/);
+        assert.doesNotMatch(src, /from\('department_staff'\)|department_staff\(/);
+        const sql138 = read('db/138_registrar_sees_deans.sql');
+        assert.match(sql138, /returns table \(program_id integer, dean_name text\)/);
+        const code = sql138.split('\n').filter((l) => !/^\s*--/.test(l)).join('\n');   // the comments may say what is NOT returned
+        assert.doesNotMatch(code, /email|employee_id/);
+        assert.match(sql138, /_is_active_registrar\(\) and dp\.program_id = any \(public\.my_registrar_programs\(\)\)/);
     });
     const state = (deans) => ({ programs: [{ id: 1, code: 'BSIT', name: 'BS IT', college: 'C' }, { id: 2, code: 'BSN', name: 'BS Nursing', college: 'C' }], colleges: [], editProgram: null, editCollege: null, deans });
     test('a programme with no Dean is flagged, and the count is in the card note', () => {
@@ -108,7 +119,7 @@ describe('the Dean column (read-only)', () => {
         assert.match(out, /The Deans could not be read/);
     });
     test('names are escaped', () => {
-        const out = PM.html(state(PM.deanMap([{ program_id: 1, department_staff: { first_name: '<b>x', last_name: 'y', is_approved: true } }])));
+        const out = PM.html(state(PM.deanMap([{ program_id: 1, dean_name: '<b>x y' }])));
         assert.doesNotMatch(out, /<b>x/);
     });
     test('the page only reads the Deans, never writes them', () => {
