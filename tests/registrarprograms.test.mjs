@@ -36,14 +36,13 @@ describe('the programme form', () => {
         const out = PM.html({ programs: [{ id: 1, code: 'X', name: '<img src=x>', college: '"><b>' }], colleges: [{ id: 1, name: '<i>c</i>' }], editProgram: null });
         assert.doesNotMatch(out, /<img|<b>|<i>c/);
     });
-    test('the colleges are a table in the programmes format, after the Add a college card', () => {
+    test('each college is a card with its own programmes, after the Add a college card', () => {
         const state = { programs: [{ id: 1, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing' }], colleges: [{ id: 1, name: 'College of Nursing' }], editProgram: null, editCollege: null };
         const out = PM.html(state);
-        assert.ok(out.indexOf('data-pm-card="college"') < out.indexOf('data-pm-card="colleges"') && out.indexOf('data-pm-card="colleges"') < out.indexOf('data-pm-card="add"'));
-        assert.match(out, /<th>College<\/th><th>Programmes<\/th>/);
-        assert.match(out, /<td class="mono">BSN<\/td>/);
+        assert.ok(out.indexOf('data-pm-card="college"') < out.indexOf('data-pm-card="c-1"'));
+        assert.match(out, /<th>Code<\/th><th>Name<\/th><th>Dean<\/th>/);
+        assert.match(out, /<td class="mono"><strong>BSN<\/strong><\/td>/);
         assert.match(out, /data-pm="edit-college"/);
-        assert.match(out, /<option value="1">College of Nursing<\/option>/);
     });
     test('editing a college shows a box with Save and Cancel', () => {
         const out = PM.html({ programs: [], colleges: [{ id: 1, name: 'College of Nursing' }], editProgram: null, editCollege: 1 });
@@ -137,13 +136,13 @@ describe('keyboard and focus', () => {
         assert.match(src, /finally \{\s*state\.busy = false;/);
     });
     test('the cursor returns to the form after an add', () => {
-        assert.match(src, /college: '\.pm-new-college', add: '\.pm-code'/);
+        assert.match(src, /college: '\.pm-new-college', card: '\.pm-code'/);
     });
 });
 
 describe('what the database says is put in plain words', () => {
     test('known errors get a headline and a next step', () => {
-        assert.match(PM.say(PM.friendly('That college is already on the list. Choose it...')), /already on the list.*dropdown/);
+        assert.match(PM.say(PM.friendly('That college is already on the list. Choose it...')), /already on the list.*its card below/);
         assert.match(PM.say(PM.friendly('A programme with the code BSN already exists.')), /code is already used.*different code/);
         assert.match(PM.say(PM.friendly("Only the Registrar's Office can add or change programmes.")), /not allowed.*Registrar account/);
     });

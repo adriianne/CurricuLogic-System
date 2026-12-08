@@ -1,10 +1,11 @@
 // programmanager.js
-// The Registrar's Programmes page (db/137): the college list, and adding or changing programmes.
+// The Registrar's Programmes page (db/137, db/142): one card for each college, with its programmes, and an "Add programme" row inside
+// the card. A new college can be created together with its first programme, in one step.
 //
 //   await ProgramManager.mount(el, { client, onChange })     client = null shows sample data and saves nothing
 //
-// Writing goes only through registrar_save_college and registrar_save_program, which check the caller, assign a new
-// programme to every active Registrar and keep the audit log.
+// Writing goes only through registrar_save_college, registrar_save_program and registrar_add_college_with_program, which check the
+// caller, assign a new programme to every active Registrar and keep the audit log.
 
 (function (factory) {
     const api = factory();
@@ -21,17 +22,22 @@ const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const say = (m) => (m ? `${m.title} ${m.tip}` : '');
 
 /* What is wrong with a programme form, or null when it can be sent. editing = the code is not asked for. */
-function problem({ code, name, collegeId }, programs, editing = false) {
+function problem({ code, name, collegeId }, programs, editing = false, selfId = null) {
     if (!editing) {
         if (!CODE_RE.test(clean(code))) {
             return { title: 'The programme code is not valid.', tip: 'Use 2 to 10 letters only, with no digits, spaces or hyphens. Example: BSN.' };
         }
         if ((programs ?? []).some((p) => String(p.code).toLowerCase() === clean(code).toLowerCase())) {
-            return { title: `The code ${clean(code).toUpperCase()} is already used.`, tip: 'Choose a different code, or change the existing programme in the Programmes table below.' };
+            return { title: `The code ${clean(code).toUpperCase()} is already used.`, tip: 'Choose a different code, or change the existing programme in its college card.' };
         }
     }
     if (clean(name).length < 3) {
         return { title: 'Please enter the programme name.', tip: 'Write the full name. Example: Bachelor of Science in Nursing.' };
+    }
+    // The same name twice (any capitals) is refused, in any college. A programme keeps its own name when it is edited.
+    const taken = (programs ?? []).find((p) => clean(p.name).toLowerCase() === clean(name).toLowerCase() && p.id !== selfId);
+    if (taken) {
+        return { title: `A programme called "${clean(name)}" already exists (${taken.code}).`, tip: 'Use a different name, or change that programme in its college card.' };
     }
     if (!collegeId) {
         return { title: 'Please choose a college.', tip: 'Pick one from the list. If it is not there, add it first in the "Add a college" card above.' };
@@ -42,8 +48,9 @@ function problem({ code, name, collegeId }, programs, editing = false) {
 /* What the database says, in plain words, with what to do. Anything it does not know is shown as it is. */
 function friendly(raw) {
     const text = String(raw ?? '');
-    if (/already on the list/i.test(text)) return { title: 'That college is already on the list.', tip: 'Choose it from the college dropdown when adding a programme, or rename it in the Colleges table.' };
-    if (/already exists/i.test(text)) return { title: 'That programme code is already used.', tip: 'Choose a different code, or change the existing programme in the Programmes table.' };
+    if (/programme name .*already in use/i.test(text)) return { title: 'That programme name is already used.', tip: 'Use a different name, or change the programme that has it.' };
+    if (/already on the list/i.test(text)) return { title: 'That college is already on the list.', tip: 'Find its card below and add the programme there, or rename it in its card.' };
+    if (/already exists/i.test(text)) return { title: 'That programme code is already used.', tip: 'Choose a different code, or change the existing programme in its college card.' };
     if (/only the registrar/i.test(text)) return { title: 'You are not allowed to do this.', tip: "Only the Registrar's Office can add or change colleges and programmes. Sign in with a Registrar account." };
     if (/choose a college/i.test(text)) return { title: 'Please choose a college.', tip: 'Pick one from the list, or add it first in the "Add a college" card.' };
     if (/failed to fetch|network|connection|timed? ?out|load failed/i.test(text)) return { title: 'The connection was lost.', tip: 'Nothing was saved. Check your internet connection, then press the button again. What you typed is still there.' };
@@ -56,7 +63,7 @@ function friendly(raw) {
    as BSIT is not a college. Returns { name } (tidied) or { error }. db/137 applies the same rules. */
 const COLLEGE_START = /^((College|School|Institute|Faculty) of\s+[A-Za-z]{2})|^Graduate School\b/i;
 const SMALL_WORDS = new Set(['of', 'and', 'the', 'in', 'for']);
-const COLLEGE_START_TIP = 'A college name begins with "College of", "School of", "Institute of" or "Faculty of" (or is "Graduate School"). Example: College of Nursing. Programme codes such as BSIT or BSN go in the "Add a programme" card below, not here.';
+const COLLEGE_START_TIP = 'A college name begins with "College of", "School of", "Institute of" or "Faculty of" (or is "Graduate School"). Example: College of Nursing. Programme codes such as BSIT or BSN go in the "Add programme" row of a college card, not here.';
 
 function collegeProblem(raw) {
     const text = clean(raw);
@@ -74,10 +81,18 @@ function collegeProblem(raw) {
     return { name };
 }
 
+/* A college already on the list with this name (any capitals), other than the one being renamed. */
+const sameCollege = (colleges, name, selfId = null) => (colleges ?? []).find((c) => c.name.toLowerCase() === clean(name).toLowerCase() && c.id !== selfId);
+const collegeTaken = (found) => ({ title: `${found.name} is already on the list.`, tip: 'Its card is below. Add the programme there, or rename it.' });
+
 const collegeIdOf = (colleges, name) => colleges.find((c) => c.name.toLowerCase() === clean(name).toLowerCase())?.id ?? '';
 
 const options = (colleges, chosen) => '<option value="">Select college…</option>'
     + colleges.map((c) => `<option value="${esc(c.id)}"${String(c.id) === String(chosen) ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+
+/* The programmes that belong to a college, and the ones whose college is not on the list (an old or mistyped name). */
+const inCollege = (programs, c) => programs.filter((p) => String(p.college ?? '').trim().toLowerCase() === c.name.toLowerCase());
+const orphansOf = (programs, colleges) => programs.filter((p) => !colleges.some((c) => c.name.toLowerCase() === String(p.college ?? '').trim().toLowerCase()));
 
 function html(state) {
     const { programs, colleges, editProgram, editCollege } = state;
@@ -90,101 +105,112 @@ function html(state) {
             : '<span class="pill waiting" title="No Department account covers this programme yet. The Administrator creates or assigns one.">Needs a Dean</span>';
     };
     const needDean = deans ? programs.filter((p) => !(deans.get(p.id) ?? []).length).length : 0;
-    const rows = programs.map((p) => (editProgram === p.id ? `
+    const needIn = (list) => (deans ? list.filter((p) => !(deans.get(p.id) ?? []).length).length : 0);
+
+    const programRow = (p) => (editProgram === p.id ? `
         <tr data-program="${esc(p.id)}">
             <td class="mono"><strong>${esc(p.code)}</strong></td>
-            <td><input class="pm-edit-name" value="${esc(p.name)}" maxlength="150" aria-label="Name"></td>
-            <td><select class="pm-edit-college" aria-label="College">${options(colleges, collegeIdOf(colleges, p.college))}</select></td>
+            <td><input class="pm-edit-name" value="${esc(p.name)}" maxlength="150" aria-label="Name">
+                <label class="pm-move">Move to <select class="pm-edit-college" aria-label="College">${options(colleges, collegeIdOf(colleges, p.college))}</select></label></td>
             <td>${deanCell(p)}</td>
-            <td><button type="button" class="btn-link" data-pm="save-program">Save</button>
+            <td class="pm-actions"><button type="button" class="btn-link" data-pm="save-program">Save</button>
                 <button type="button" class="btn-link" data-pm="cancel">Cancel</button></td>
         </tr>` : `
         <tr data-program="${esc(p.id)}">
             <td class="mono"><strong>${esc(p.code)}</strong></td>
             <td>${esc(p.name)}</td>
-            <td>${p.college ? esc(p.college) : '<span class="pill waiting">not set</span>'}</td>
             <td>${deanCell(p)}</td>
-            <td><button type="button" class="btn-link" data-pm="edit-program">Edit</button></td>
-        </tr>`)).join('');
-    const codesOf = (c) => programs.filter((p) => p.college === c.name).map((p) => p.code);
-    const collegeRows = colleges.map((c) => (editCollege === c.id ? `
-        <tr data-college="${esc(c.id)}">
-            <td><input class="pm-edit-college-name" value="${esc(c.name)}" maxlength="100" aria-label="College name"></td>
-            <td class="mono">${esc(codesOf(c).join(', ')) || '<span class="dim">none yet</span>'}</td>
-            <td><button type="button" class="btn-link" data-pm="save-college">Save</button>
-                <button type="button" class="btn-link" data-pm="cancel">Cancel</button></td>
-        </tr>` : `
-        <tr data-college="${esc(c.id)}">
-            <td>${esc(c.name)}</td>
-            <td class="mono">${esc(codesOf(c).join(', ')) || '<span class="dim">none yet</span>'}</td>
-            <td><button type="button" class="btn-link" data-pm="edit-college">Edit</button></td>
-        </tr>`)).join('');
+            <td class="pm-actions"><button type="button" class="btn-link" data-pm="edit-program">Edit</button></td>
+        </tr>`);
+
+    const table = (list) => `<div class="table-wrap"><table class="data-table pm-table">
+        <thead><tr><th>Code</th><th>Name</th><th>Dean</th><th></th></tr></thead>
+        <tbody>${list.map(programRow).join('')}</tbody></table></div>`;
+
+    const addRow = (c) => `
+        <form class="pm-add-row" data-pm-form="program">
+            <div class="term-field"><label for="pm-code-${esc(c.id)}">Code</label>
+                <input type="text" id="pm-code-${esc(c.id)}" class="pm-code" maxlength="10" placeholder="BSN" autocomplete="off" spellcheck="false"></div>
+            <div class="term-field pm-grow"><label for="pm-name-${esc(c.id)}">Programme name</label>
+                <input type="text" id="pm-name-${esc(c.id)}" class="pm-name" maxlength="150" placeholder="Bachelor of Science in Nursing" autocomplete="off"></div>
+            <button type="submit" class="btn-primary" data-pm="add-program"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add programme</button>
+        </form>`;
+
+    const collegeCard = (c) => {
+        const list = inCollege(programs, c);
+        const need = needIn(list);
+        const note = `${list.length} programme${list.length === 1 ? '' : 's'}${need ? ` · ${need} need${need === 1 ? 's' : ''} a Dean` : ''}`;
+        const head = editCollege === c.id
+            ? `<div class="pm-college-edit" data-college="${esc(c.id)}">
+                   <input class="pm-edit-college-name" value="${esc(c.name)}" maxlength="100" aria-label="College name">
+                   <button type="button" class="btn-link" data-pm="save-college">Save</button>
+                   <button type="button" class="btn-link" data-pm="cancel">Cancel</button>
+               </div>`
+            : `<span class="card-title"><i class="fa-solid fa-building-columns" aria-hidden="true"></i> ${esc(c.name)}</span>`;
+        return `
+        <section class="card pm-college" data-pm-card="c-${esc(c.id)}" data-college-id="${esc(c.id)}">
+            <div class="card-head">${head}
+                <span class="card-note">${esc(note)}${editCollege === c.id ? '' : ` <button type="button" class="btn-link" data-pm="edit-college" data-college="${esc(c.id)}">Rename</button>`}</span>
+            </div>
+            <div class="card-body">
+                <div class="msg pm-msg" role="status"></div>
+                ${list.length ? table(list) : '<p class="dim pm-none">No programme in this college yet. Add the first one below.</p>'}
+                ${addRow(c)}
+            </div>
+        </section>`;
+    };
+
+    const lost = orphansOf(programs, colleges);
+    const orphanCard = lost.length ? `
+        <section class="card pm-college" data-pm-card="orphans">
+            <div class="card-head"><span class="card-title"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in a college yet</span>
+                <span class="card-note">${lost.length} programme${lost.length === 1 ? '' : 's'}</span></div>
+            <div class="card-body">
+                <div class="msg pm-msg" role="status"></div>
+                <p class="term-hint">These programmes name a college that is not on the list. Use Edit, then "Move to", to put each one in a college.</p>
+                ${table(lost)}
+            </div>
+        </section>` : '';
+
+    const summary = `${colleges.length} college${colleges.length === 1 ? '' : 's'} · ${programs.length} programme${programs.length === 1 ? '' : 's'}`
+        + (needDean ? ` · ${needDean} need${needDean === 1 ? 's' : ''} a Dean` : '');
+
     return `
+        <div class="pm-summary"><strong>${esc(summary)}</strong></div>
+        ${needDean ? `<p class="term-hint pm-dean-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A programme without a Dean cannot have a curriculum or a schedule yet. Ask the Administrator to create a Department account for it, or add it to a Dean's programmes in Staff management.</p>` : ''}
         <section class="card" data-pm-card="college">
             <div class="card-head"><span class="card-title">Add a college</span><span class="card-note">${colleges.length} on the list</span></div>
             <div class="card-body">
                 <div class="msg pm-msg" role="status"></div>
-                <form class="pm-add-college">
+                <form class="pm-add-college" data-pm-form="college">
                     <div class="term-field">
                         <label for="pm-new-college">New college</label>
-                        <div class="pm-inline">
-                            <input type="text" id="pm-new-college" class="pm-new-college" maxlength="100" placeholder="College of Nursing" autocomplete="off">
-                            <button type="submit" class="btn-primary" data-pm="add-college"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add college</button>
+                        <input type="text" id="pm-new-college" class="pm-new-college" maxlength="100" placeholder="College of Engineering" autocomplete="off">
+                    </div>
+                    <fieldset class="pm-first">
+                        <legend>Its first programme <span class="dim">(optional: both are created in one step)</span></legend>
+                        <div class="pm-add-row">
+                            <div class="term-field"><label for="pm-first-code">Code</label>
+                                <input type="text" id="pm-first-code" class="pm-first-code" maxlength="10" placeholder="BSCE" autocomplete="off" spellcheck="false"></div>
+                            <div class="term-field pm-grow"><label for="pm-first-name">Programme name</label>
+                                <input type="text" id="pm-first-name" class="pm-first-name" maxlength="150" placeholder="Bachelor of Science in Civil Engineering" autocomplete="off"></div>
                         </div>
-                    </div>
+                    </fieldset>
+                    <button type="submit" class="btn-primary" data-pm="add-college"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add college</button>
                 </form>
-                <p class="term-hint">A new college can then be chosen when adding or editing a programme.</p>
+                <p class="term-hint">A new college gets its own card below, where more programmes can be added.</p>
             </div>
         </section>
-        <section class="card" data-pm-card="colleges">
-            <div class="card-head"><span class="card-title">Colleges</span><span class="card-note">${colleges.length}</span></div>
-            <div class="card-body">
-                <div class="msg pm-msg" role="status"></div>
-                ${colleges.length ? `<div class="table-wrap"><table class="data-table">
-                    <thead><tr><th>College</th><th>Programmes</th><th></th></tr></thead>
-                    <tbody>${collegeRows}</tbody></table></div>` : '<p class="dim">No college yet.</p>'}
-            </div>
-        </section>
-        <section class="card" data-pm-card="add">
-            <div class="card-head"><span class="card-title">Add a programme</span></div>
-            <div class="card-body">
-                <div class="msg pm-msg" role="status"></div>
-                <form class="prog-form pm-program-form">
-                    <div class="term-field">
-                        <label for="pm-code">Code</label>
-                        <input type="text" id="pm-code" class="pm-code" maxlength="10" placeholder="BSN" autocomplete="off" spellcheck="false">
-                        <span class="term-hint">2 to 10 letters. Used in section names, such as BSN-1A. Cannot be changed later.</span>
-                    </div>
-                    <div class="term-field">
-                        <label for="pm-name">Name</label>
-                        <input type="text" id="pm-name" class="pm-name" maxlength="150" placeholder="Bachelor of Science in Nursing" autocomplete="off">
-                    </div>
-                    <div class="term-field">
-                        <label for="pm-college">College</label>
-                        <select id="pm-college" class="pm-college">${options(colleges, '')}</select>
-                        <span class="term-hint">${colleges.length ? 'Not listed? Add it in "Add a college" above.' : 'Add a college in the box above first.'}</span>
-                    </div>
-                    <button type="submit" class="btn-primary" data-pm="add-program"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add programme</button>
-                </form>
-            </div>
-        </section>
-        <section class="card" data-pm-card="list">
-            <div class="card-head"><span class="card-title">Programmes</span><span class="card-note">${programs.length}${needDean ? ` · ${needDean} need${needDean === 1 ? 's' : ''} a Dean` : ''}</span></div>
-            <div class="card-body">
-                <div class="msg pm-msg" role="status"></div>
-                ${needDean ? `<p class="term-hint pm-dean-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A programme without a Dean cannot have a curriculum or a schedule yet. Ask the Administrator to create a Department account for it, or add it to a Dean's programmes in Staff management.</p>` : ''}
-                ${programs.length ? `<div class="table-wrap"><table class="data-table">
-                    <thead><tr><th>Code</th><th>Name</th><th>College</th><th>Dean</th><th></th></tr></thead>
-                    <tbody>${rows}</tbody></table></div>` : '<p class="dim">No programme yet.</p>'}
-            </div>
-        </section>`;
+        ${colleges.length ? colleges.map(collegeCard).join('') : '<p class="dim">No college yet. Add the first one above.</p>'}
+        ${orphanCard}`;
 }
 
 const SAMPLE = {
-    colleges: [{ id: 1, name: 'College of Computer Studies' }, { id: 2, name: 'College of Nursing' }],
+    colleges: [{ id: 1, name: 'College of Computer Studies' }, { id: 2, name: 'College of Nursing' }, { id: 3, name: 'College of Criminology' }],
     programs: [{ id: 1, code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' },
-        { id: 2, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing' }],
-    deans: [{ program_id: 1, dean_name: 'Pedro Reyes' }],
+        { id: 2, code: 'ACT', name: 'Associate in Computer Technology', college: 'College of Computer Studies' },
+        { id: 3, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing' }],
+    deans: [{ program_id: 1, dean_name: 'Pedro Reyes' }, { program_id: 2, dean_name: 'Pedro Reyes' }],
 };
 
 /* program_deans() rows (db/138: a programme and the NAME of an active Dean, nothing else) -> Map(programme id -> ['Pedro Reyes', ...]).
@@ -198,6 +224,9 @@ function deanMap(rows) {
     for (const [id, names] of map) map.set(id, [...new Set(names)].sort((a, b) => a.localeCompare(b)));
     return map;
 }
+
+/* Where the cursor goes after an add: the first box of the form that was just used. */
+const NEXT_FOCUS = { college: '.pm-new-college', card: '.pm-code' };
 
 async function mount(el, { client, onChange = () => {} }) {
     const state = { programs: [], colleges: [], editProgram: null, editCollege: null, busy: false, card: 'college' };
@@ -254,9 +283,9 @@ async function mount(el, { client, onChange = () => {} }) {
         if (!(await load())) return;
         draw();
         message(typeof done === 'function' ? done() : done, true);
-        // after an add, the cursor goes back to the first box of that form, ready for the next one
-        const next = { college: '.pm-new-college', add: '.pm-code' }[state.card];
-        if (next) el.querySelector(next)?.focus({ preventScroll: true });
+        // after an add, the cursor goes back to the first box of the form that was used, ready for the next one
+        const sel = state.card === 'college' ? NEXT_FOCUS.college : state.card.startsWith('c-') ? NEXT_FOCUS.card : null;
+        if (sel) el.querySelector(`[data-pm-card="${state.card}"] ${sel}`)?.focus({ preventScroll: true });
         try { await onChange(); } catch (err) { console.warn('programmes page: refresh after saving failed:', err.message); }
     };
     /* After a new programme is saved and the lists are read again: who got it, from the Deans the page just read. */
@@ -272,9 +301,9 @@ async function mount(el, { client, onChange = () => {} }) {
     };
     const value = (root, selector) => root.querySelector(selector)?.value ?? '';
 
-    /* In an edit row: Enter saves and Escape cancels, like the forms above it. */
+    /* In an edit row (a programme, or a college's name): Enter saves and Escape cancels, like the forms above it. */
     el.onkeydown = (ev) => {
-        const row = ev.target.closest?.('tr[data-program], tr[data-college]');
+        const row = ev.target.closest?.('tr[data-program], div[data-college]');
         if (!row || !['Enter', 'Escape'].includes(ev.key)) return;
         const button = row.querySelector(ev.key === 'Enter' ? '[data-pm^="save-"]' : '[data-pm="cancel"]');
         if (!button) return;
@@ -285,28 +314,45 @@ async function mount(el, { client, onChange = () => {} }) {
     el.onclick = (ev) => {
         const b = ev.target.closest('[data-pm]');
         if (!b) return;
-        const row = b.closest('[data-program], [data-college]');
         const act = b.dataset.pm;
-        state.card = b.closest('[data-pm-card]')?.dataset.pmCard ?? state.card;
+        const card = b.closest('[data-pm-card]');
+        const row = b.closest('tr[data-program], div[data-college]');
+        state.card = card?.dataset.pmCard ?? state.card;
         if (act === 'cancel') { state.editProgram = state.editCollege = null; return draw(); }
         if (act === 'edit-program') { state.editProgram = Number(row.dataset.program); state.editCollege = null; return draw(); }
-        if (act === 'edit-college') { state.editCollege = Number(row.dataset.college); state.editProgram = null; return draw(); }
+        if (act === 'edit-college') { state.editCollege = Number(b.dataset.college); state.editProgram = null; return draw(); }
         if (act === 'save-college') {
             const checked = collegeProblem(value(row, '.pm-edit-college-name'));
             if (checked.error) return message(checked.error);
+            const dupRename = sameCollege(state.colleges, checked.name, Number(row.dataset.college));
+            if (dupRename) return message(collegeTaken(dupRename));
             return save('registrar_save_college', { p_name: checked.name, p_id: Number(row.dataset.college) }, { title: `The college is now called ${checked.name}.`, tip: 'Its programmes show the new name.' });
         }
         if (act === 'add-college') {
             const checked = collegeProblem(value(el, '.pm-new-college'));
             if (checked.error) return message(checked.error);
-            return save('registrar_save_college', { p_name: checked.name, p_id: null }, { title: `${checked.name} was added.`, tip: 'You can now choose it when adding or editing a programme.' });
+            const dupAdd = sameCollege(state.colleges, checked.name);
+            if (dupAdd) return message(collegeTaken(dupAdd));
+            const code = clean(value(el, '.pm-first-code'));
+            const name = clean(value(el, '.pm-first-name'));
+            if (!code && !name) {
+                return save('registrar_save_college', { p_name: checked.name, p_id: null }, { title: `${checked.name} was added.`, tip: 'It has its own card below, where you can add its programmes.' });
+            }
+            // A first programme was started, so it has to be complete: the college and the programme are created together or not at all.
+            const wrong = problem({ code, name, collegeId: 'new' }, state.programs, false);
+            if (wrong) return message({ title: wrong.title, tip: `${wrong.tip} Or leave the first programme empty to add only the college.` });
+            return save('registrar_add_college_with_program', { p_college: checked.name, p_code: code, p_name: name }, () => ({
+                title: `${checked.name} was added with ${code.toUpperCase()}.`,
+                tip: 'A new college has no Dean yet. Ask the Administrator to create a Department account for it.',
+                warn: true,
+            }));
         }
         const id = act === 'save-program' ? Number(row.dataset.program) : null;
         const before = state.programs.find((p) => p.id === id);
         const form = id === null
-            ? { code: clean(value(el, '.pm-code')), name: clean(value(el, '.pm-name')), collegeId: value(el, '.pm-college') }
+            ? { code: clean(value(card, '.pm-code')), name: clean(value(card, '.pm-name')), collegeId: card?.dataset.collegeId ?? '' }
             : { code: before.code, name: clean(value(row, '.pm-edit-name')), collegeId: value(row, '.pm-edit-college') };
-        const wrong = problem(form, state.programs, id !== null);
+        const wrong = problem(form, state.programs, id !== null, id);
         if (wrong) return message(wrong);
         save('registrar_save_program', { p_code: form.code, p_name: form.name, p_college_id: Number(form.collegeId), p_id: id },
             id === null ? () => addedMessage(form.code) : { title: 'The programme was updated.', tip: '' });
@@ -316,5 +362,5 @@ async function mount(el, { client, onChange = () => {} }) {
     if (await load()) draw();
 }
 
-return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap };
+return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap, inCollege, orphansOf, sameCollege };
 }));
