@@ -3549,6 +3549,7 @@ async function loadDashboardRequestSummary() {
     // already approved (or in review) says so instead of looking untouched.
     SUBJECT_LOCKS = computeSubjectLocks(requests);
     if (SUBJECT_LOCKS.locked.size && STUDENT) renderEligibility(STUDENT);
+    ONBOARDING?.refresh();      // the checklist reads these requests
 
     if (!requests.length) {
         body.innerHTML = `
@@ -3694,6 +3695,43 @@ function render(student, email) {
     loadNotifications();
 }
 
+/* ---------- first-visit guide: the tour and the Getting started checklist (shared/js/app/onboarding.js) ---------- */
+
+const ONBOARDING_STEPS = [
+    { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'This is where you plan your next semester. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
+    { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as you go. The ones that depend on someone else show who is expected to do them.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'My prospectus', text: 'Every subject in your programme\'s curriculum, by year and term, with your status against each one.' },
+    { view: 'record', target: '.side-nav a[data-view="record"]', title: 'Academic record', text: 'The subjects you have taken and whether you passed them. What you are eligible for is worked out from this list.' },
+    { view: 'plan', target: '.side-nav a[data-view="plan"]', title: 'Build your plan', text: 'Pick the subjects you want next term and send them to your adviser. Each one is checked against your record first.' },
+    { view: 'myrequests', target: '.side-nav a[data-view="myrequests"]', title: 'My requests', text: 'Every plan you have sent and where it stands: with your adviser, or approved for enrollment.' },
+    { view: 'ask-ai', target: '.side-nav a[data-view="ask-ai"]', title: 'Ask AI (Cura)', text: 'Ask Cura about your subjects, their schedules, or why something is locked.' },
+    { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your account, your progress toward the degree, and your sign-in.' },
+    { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy planning your semester! You can take the tour again any time from the Getting started box.', button: 'Get started' },
+];
+
+let ONBOARDING = null;
+
+/* The checklist reads what this page already loaded: the academic record and the student's own requests. The grades are
+   uploaded by the Department, and the adviser approves the plan, so those steps show who is expected. */
+function onboardingItems() {
+    const RS = window.CurriculogicRequestStatus;
+    const mine = MY_REQUESTS ?? [];
+    return [
+        { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
+        { id: 'grades', label: 'Your grades are on file', done: RECORDS.length > 0, go: '#record', who: 'Department' },
+        { id: 'plan', label: 'Send your plan to your adviser', done: mine.some((r) => !RS?.withdrawn(r)), go: '#plan' },
+        { id: 'approved', label: 'Your plan is approved', done: mine.some((r) => RS?.finalApproved(r)), go: '#myrequests', who: 'Adviser' },
+    ];
+}
+
+async function startOnboarding() {
+    ONBOARDING = window.Onboarding?.mount({
+        role: 'student', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        steps: ONBOARDING_STEPS, getItems: onboardingItems,
+    });
+}
+
+
 (async function init() {
 
     // Load the real current term/year before anything below reads
@@ -3725,6 +3763,7 @@ function render(student, email) {
         renderEligibility(mock);
 
         route();
+        await startOnboarding();
         return;
     }
 
@@ -3797,6 +3836,7 @@ function render(student, email) {
     renderEligibility(student);
 
     route();
+    await startOnboarding();
     window.AutoRefresh?.start({ probe: probeStudentUpdates, onChange: applyStudentUpdates, isBusy: studentIsBusy });
 })();
 

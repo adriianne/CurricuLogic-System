@@ -2426,6 +2426,77 @@ async function printUcForm(requestId) {
 }
 
 
+/* ---------- academic term (db/141, shared/js/app/termcontrol.js): the Registrar's Office changes it ---------- */
+
+function initTermCard() {
+    const el = document.getElementById('term-root');
+    if (!el || !window.TermControl) return;
+    window.TermControl.mount(el, {
+        client: PREVIEW ? null : supabase,
+        canChange: true,
+        onChange: (t) => {
+            // The header was painted from the old term, and the page's cached term is out of date: reset both.
+            const bar = document.getElementById('topbar-term');
+            if (bar) bar.textContent = window.TermControl.label(t.term, t.year);
+            if (!PREVIEW) window.CurriculogicTerm?.setClient(supabase);
+        },
+    });
+}
+
+
+/* ---------- first-visit guide: the tour and the Getting started checklist (shared/js/app/onboarding.js) ---------- */
+
+const ONBOARDING_STEPS = [
+    { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'You are in the Registrar\'s Office. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
+    { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as the school is set up. Some belong to the Administrator or the Dean, and show who is expected to do them.' },
+    { view: 'dashboard', target: '#term-card', title: 'Academic term', text: 'Your office sets the school term here. When you change it, every student, faculty member and the Department switch to it right away.' },
+    { view: 'advising', target: '.side-nav a[data-view="advising"]', title: 'Approved plans', text: 'Plans the faculty adviser has approved. Nothing here needs a decision: look a plan up and reprint its enrollment form if a student needs another copy.' },
+    { view: 'students', target: '.side-nav a[data-view="students"]', title: 'Students', text: 'Every registered student. Search by name or ID, then open a record to review and verify their grades.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Prospectus', text: 'The curriculum a student\'s record is checked against. Read-only: the Dean\'s office writes the curricula.' },
+    { view: 'programs', target: '.side-nav a[data-view="programs"]', title: 'Programs', text: 'Add the colleges and degree programmes here. Yours is the office that owns this list. The Administrator then creates the accounts for each programme.' },
+    { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your details and your photo.' },
+    { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy your work in the Registrar\'s Office! You can take the tour again any time from the Getting started box.', button: 'Get started' },
+];
+
+let ONBOARDING_FACTS = { published: 0, covered: 0, withDean: 0, deansReadable: true };
+let ONBOARDING = null;
+
+async function loadOnboardingFacts() {
+    if (PREVIEW || !supabase) return { published: 1, covered: 1, withDean: 1, deansReadable: true };
+    try {
+        const [c, d] = await Promise.all([
+            supabase.from('prospectus').select('id', { count: 'exact', head: true }).not('published_at', 'is', null),
+            supabase.rpc('program_deans'),      // db/138: a programme and its Dean's name, only the Registrar's own programmes
+        ]);
+        const withDean = new Set((d.data ?? []).map(r => r.program_id));
+        const covered = coveredProgramIds();
+        return { published: c.count ?? 0, covered: covered.length, withDean: covered.filter(id => withDean.has(id)).length, deansReadable: !d.error };
+    } catch { return ONBOARDING_FACTS; }
+}
+
+/* The checklist. Steps the Administrator or the Dean does are shown with who, until they are done. */
+function onboardingItems() {
+    const f = ONBOARDING_FACTS;
+    return [
+        { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
+        { id: 'programs', label: 'Your colleges and programmes are added', done: f.covered > 0, go: '#programs' },
+        { id: 'deans', label: 'Every programme has a Dean', done: f.deansReadable && f.covered > 0 && f.withDean === f.covered, go: '#programs', who: 'Administrator' },
+        { id: 'curriculum', label: 'A curriculum is published', done: f.published > 0, go: '#prospectus', who: 'Dean' },
+        { id: 'students', label: 'Students are registered', done: STUDENTS.length > 0 || (COUNTS?.approved ?? 0) > 0, go: '#students', who: 'Administrator' },
+        { id: 'grades', label: 'Grades are on file for students', done: (COUNTS?.verified ?? 0) > 0, go: '#students' },
+    ];
+}
+
+async function startOnboarding() {
+    ONBOARDING_FACTS = await loadOnboardingFacts();
+    ONBOARDING = window.Onboarding?.mount({
+        role: 'registrar', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        steps: ONBOARDING_STEPS, getItems: onboardingItems,
+    });
+    window.addEventListener('hashchange', async () => { ONBOARDING_FACTS = await loadOnboardingFacts(); ONBOARDING?.refresh(); });
+}
+
+
 /* boot */
 
 (async function init() {
@@ -2441,6 +2512,8 @@ async function printUcForm(requestId) {
         await loadStudents();
         await loadAdvisingCount();
         route();
+        initTermCard();
+        await startOnboarding();
         return;
     }
 
@@ -2502,6 +2575,8 @@ async function printUcForm(requestId) {
     await loadAdvisingCount();
     startAdvisingRefresh();
     route();
+    initTermCard();
+    await startOnboarding();
 })();
 
 })();

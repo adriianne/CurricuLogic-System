@@ -66,6 +66,8 @@
             </a>
         </nav>
 
+        <div class="ob-card" id="ob-card" hidden></div>
+
         <p class="side-foot">
             University of Cebu
         </p>
@@ -141,53 +143,8 @@
                     </a>
                 </div>
 
-                <section class="card" id="term-card">
-                    <div class="card-head">
-                        <span class="card-title">Academic term</span>
-                        <span class="card-note" id="term-updated"></span>
-                    </div>
-                    <div class="card-body">
-
-                        <p class="term-lead">
-                            The term every student, faculty member and the Department's
-                            schedule work in. Currently
-                            <strong id="term-current">&mdash;</strong>.
-                        </p>
-
-                        <div id="term-msg" class="msg" role="status"></div>
-
-                        <form id="term-form" class="term-form" novalidate>
-                            <div class="term-field">
-                                <label for="term-year">Academic year (start)</label>
-                                <input type="number" id="term-year" min="2000" max="2100" step="1"
-                                       inputmode="numeric">
-                                <span class="term-hint" id="term-year-hint"></span>
-                            </div>
-                            <div class="term-field">
-                                <label for="term-term">Term</label>
-                                <select id="term-term">
-                                    <option value="1">1st Sem</option>
-                                    <option value="2">2nd Sem</option>
-                                    <option value="3">Summer</option>
-                                </select>
-                            </div>
-                            <button type="submit" class="btn-primary" id="term-change">
-                                Change term
-                            </button>
-                        </form>
-
-                        <div id="term-confirm" class="term-confirm" hidden>
-                            <p id="term-confirm-text"></p>
-                            <div class="term-confirm-actions">
-                                <button type="button" class="btn-primary" id="term-confirm-yes">
-                                    Yes, change the term
-                                </button>
-                                <button type="button" class="btn-link" id="term-confirm-no">Cancel</button>
-                            </div>
-                        </div>
-
-                    </div>
-                </section>
+                <!-- Academic term: read-only here, the Registrar's Office changes it (db/141). shared/js/app/termcontrol.js -->
+                <div id="term-root"></div>
 
                 <section class="card">
                     <div class="card-head">
@@ -1108,6 +1065,12 @@
             </section>
 
         </div>
+
+        <footer class="app-footer">
+            <span class="app-footer-brand"><span class="brand-c">C</span>urricu<span class="brand-logic">Logic</span> · System Administrator</span>
+            <span>&copy; 2026 CurricuLogic. A capstone project of the College of Computer Studies, University of Cebu.</span>
+            <a href="../auth/html/privacynotice.html">Privacy notice</a>
+        </footer>
     </div>
 </div>
 
@@ -1128,6 +1091,8 @@
 <script src="../../shared/js/records/uploadlimits.js"></script>
 <script src="../../shared/js/records/uploadprogress.js"></script>
 <script src="../../shared/js/app/motion.js"></script>
+<script src="../../shared/js/app/onboarding.js"></script>
+<script src="../../shared/js/app/termcontrol.js"></script>
 <script src="../../shared/js/app/profilephoto.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
 <script src="../../shared/js/records/systemlogs.js"></script>

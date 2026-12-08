@@ -3108,179 +3108,15 @@ function renderPrograms() {
         </div>`;
 }
 
-/* ---------- academic term ---------- */
+/* ---------- academic term (read-only here) ---------- */
 
-/* The single row in system_config that says what term it is. Students read
-   it to choose which offerings to show and what to stamp on an advising
-   request; Faculty and the Registrar read the term stored on the request;
-   the Department's schedule defaults to it. Only the administrator may
-   change it (RLS), which is why the control lives here. */
-
-const TERM_NAMES = { 1: '1st Sem', 2: '2nd Sem', 3: 'Summer' };
-let TERM = null;          // { term, year, updated_at }
-let TERM_PENDING = null;  // { term, year } awaiting confirmation
-
-const termLabel = (t, y) => `${TERM_NAMES[t] ?? 'Term ' + t} · AY ${y}–${y + 1}`;
-
+/* The Registrar's Office changes the term (db/141). The Administrator only sees it, here and in the header. The card is drawn by
+   shared/js/app/termcontrol.js, which writes only through registrar_set_term, and that refuses anyone who is not a Registrar. */
 async function loadTermConfig() {
-    if (PREVIEW || !supabase) {
-        TERM = { term: 1, year: 2023, updated_at: null };
-        return renderTerm();
-    }
-
-    const { data, error } = await supabase
-        .from('system_config')
-        .select('current_term, current_academic_year, updated_at')
-        .eq('id', 1)
-        .maybeSingle();
-
-    if (error || !data) {
-        console.warn('term config load failed:', error?.message);
-        TERM = null;
-        return renderTerm();
-    }
-
-    TERM = { term: data.current_term, year: data.current_academic_year, updated_at: data.updated_at };
-    renderTerm();
+    const el = $('term-root');
+    if (!el || !window.TermControl) return;
+    await window.TermControl.mount(el, { client: PREVIEW ? null : supabase, canChange: false });
 }
-
-function renderTerm() {
-    const cur = $('term-current');
-    const stamp = $('term-updated');
-    const year = $('term-year');
-    const term = $('term-term');
-
-    if (!TERM) {
-        if (cur) cur.textContent = 'not available';
-        if (stamp) stamp.textContent = '';
-        showMsg('term-msg', 'Could not read the current term. The setting may be missing.');
-        return;
-    }
-
-    if (cur) cur.textContent = termLabel(TERM.term, TERM.year);
-    if (stamp) {
-        stamp.textContent = TERM.updated_at
-            ? `changed ${new Date(TERM.updated_at).toLocaleDateString()}`
-            : '';
-    }
-    // Do not overwrite something the operator is in the middle of typing.
-    if (year && !TERM_PENDING && document.activeElement !== year) year.value = TERM.year;
-    if (term && !TERM_PENDING && document.activeElement !== term) term.value = String(TERM.term);
-    updateTermYearHint();
-}
-
-function updateTermYearHint() {
-    const y = Number($('term-year')?.value);
-    const hint = $('term-year-hint');
-    if (hint) hint.textContent = Number.isInteger(y) && y >= 2000 && y <= 2100
-        ? `AY ${y}–${y + 1}` : '';
-}
-
-function hideTermConfirm() {
-    TERM_PENDING = null;
-    const box = $('term-confirm');
-    if (box) box.hidden = true;
-    const btn = $('term-change');
-    if (btn) btn.disabled = false;
-}
-
-$('term-year')?.addEventListener('input', () => { hideTermConfirm(); updateTermYearHint(); });
-$('term-term')?.addEventListener('change', hideTermConfirm);
-
-/* Step 1: validate, then say what changing it would do. Nothing is written
-   until the second click. */
-$('term-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    showMsg('term-msg', '');
-
-    const year = Number($('term-year')?.value);
-    const term = Number($('term-term')?.value);
-
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
-        return showMsg('term-msg', 'Enter the academic year as a four-digit year, such as 2026.');
-    }
-    if (![1, 2, 3].includes(term)) return showMsg('term-msg', 'Choose a term.');
-    if (TERM && year === TERM.year && term === TERM.term) {
-        return showMsg('term-msg', `${termLabel(term, year)} is already the current term.`);
-    }
-
-    // What students would find when the term switches: how much of that
-    // term is actually scheduled. Switching to an empty term leaves every
-    // student with nothing offered.
-    let scheduled = null;
-    if (!PREVIEW && supabase) {
-        const { count, error } = await supabase
-            .from('subject_offering')
-            .select('id', { count: 'exact', head: true })
-            .eq('academic_year', year)
-            .eq('term', term);
-        if (!error) scheduled = count;
-    } else {
-        scheduled = 11;
-    }
-
-    TERM_PENDING = { term, year };
-    const text = $('term-confirm-text');
-    const nothing = scheduled === 0;
-    if (text) {
-        text.innerHTML =
-            `Change the term to <strong>${escapeHtml(termLabel(term, year))}</strong>? ` +
-            'Every student, faculty member and the Department will switch to it right away. ' +
-            (scheduled === null
-                ? 'I could not check whether a schedule exists for it.'
-                : nothing
-                    ? '<span class="term-warn">No schedule exists for that term yet, so students will see no ' +
-                      'offered subjects until Department Staff publishes one.</span>'
-                    : `${scheduled} offering${scheduled === 1 ? ' is' : 's are'} scheduled for it.`);
-    }
-    $('term-confirm').hidden = false;
-    $('term-change').disabled = true;
-});
-
-/* Step 2: write it. */
-$('term-confirm-yes')?.addEventListener('click', async () => {
-    if (!TERM_PENDING) return;
-    const { term, year } = TERM_PENDING;
-    const yes = $('term-confirm-yes');
-    if (yes) yes.disabled = true;
-
-    const finish = () => { if (yes) yes.disabled = false; };
-
-    if (PREVIEW || !supabase) {
-        TERM = { term, year, updated_at: new Date().toISOString() };
-        hideTermConfirm(); finish(); renderTerm();
-        return showMsg('term-msg', `Term changed to ${termLabel(term, year)} (preview only, not saved).`, 'success');
-    }
-
-    const { error } = await supabase
-        .from('system_config')
-        .update({
-            current_term: term,
-            current_academic_year: year,
-            updated_by: AUTH_UID,
-            updated_at: new Date().toISOString(),
-        })
-        .eq('id', 1);
-
-    if (error) {
-        console.warn('term update failed:', error.message);
-        finish();
-        return showMsg('term-msg', 'Could not change the term. Please try again.');
-    }
-
-    TERM = { term, year, updated_at: new Date().toISOString() };
-    hideTermConfirm();
-    finish();
-    renderTerm();
-
-    // The topbar was painted from the old value when the page loaded.
-    const bar = $('topbar-term');
-    if (bar) bar.textContent = termLabel(term, year);
-
-    showMsg('term-msg', `The term is now ${termLabel(term, year)}.`, 'success');
-});
-
-$('term-confirm-no')?.addEventListener('click', hideTermConfirm);
 
 
 /* ---------- EDP student list (db/084) ---------- */
@@ -4786,6 +4622,64 @@ function initLogs() {
 
 /* ---------- boot ---------- */
 
+/* ---------- first-visit guide: the tour and the Getting started checklist (shared/js/app/onboarding.js) ---------- */
+
+const ONBOARDING_STEPS = [
+    { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'You are the University Administrator. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
+    { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as the school is set up. Some belong to the Registrar or the Dean, and show who is expected to do them.' },
+    { view: 'accounts', target: '.side-nav a[data-view="accounts"]', title: 'Create account', text: 'Create accounts for the Registrar\'s Office, Deans, Faculty and students, one at a time or from a file.' },
+    { view: 'staff', target: '.side-nav a[data-view="staff"]', title: 'Staff management', text: 'See every Registrar, Dean and Faculty account. Stop an account, or restore it, here.' },
+    { view: 'students', target: '.side-nav a[data-view="students"]', title: 'Students', text: 'Every student account and its status.' },
+    { view: 'edplist', target: '.side-nav a[data-view="edplist"]', title: 'EDP student list', text: 'The list of students the EDP office expects, used to check student accounts.' },
+    { view: 'programs', target: '.side-nav a[data-view="programs"]', title: 'Programs', text: 'A read-only view of the colleges and programmes. The Registrar\'s Office adds and changes them.' },
+    { view: 'backup', target: '.side-nav a[data-view="backup"]', title: 'Backup', text: 'Download a full copy of the data, and see when backups were made.' },
+    { view: 'logs', target: '.side-nav a[data-view="logs"]', title: 'System logs', text: 'Who did what and when, including backups and maintenance.' },
+    { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your details and your photo.' },
+    { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy monitoring! You can take the tour again any time from the Getting started box.', button: 'Start monitoring' },
+];
+
+let ONBOARDING_FACTS = { programs: 0, published: 0 };
+let ONBOARDING = null;
+
+async function loadOnboardingFacts() {
+    if (PREVIEW || !supabase) return { programs: 2, published: 1 };
+    try {
+        const [p, c] = await Promise.all([
+            supabase.from('program').select('id', { count: 'exact', head: true }),
+            supabase.from('prospectus').select('id', { count: 'exact', head: true }).not('published_at', 'is', null),
+        ]);
+        return { programs: p.count ?? 0, published: c.count ?? 0 };
+    } catch { return ONBOARDING_FACTS; }
+}
+
+/* The checklist. Steps the Registrar or the Dean does are shown with who, until they are done. */
+function onboardingItems() {
+    const active = (role) => STAFF.some(s => s.role === role && s.is_approved !== false);
+    return [
+        { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
+        { id: 'registrar', label: 'Create the Registrar\'s Office accounts', done: active('registrar'), go: '#accounts' },
+        { id: 'staff', label: 'Create the Deans and Faculty', done: active('department') && active('faculty'), go: '#accounts' },
+        { id: 'programs', label: 'Colleges and programmes are added', done: ONBOARDING_FACTS.programs > 0, go: '#programs', who: 'Registrar' },
+        { id: 'curriculum', label: 'A curriculum is published', done: ONBOARDING_FACTS.published > 0, go: '#programs', who: 'Dean' },
+        { id: 'students', label: 'Add the students', done: STUDENTS.length > 0, go: '#accounts' },
+    ];
+}
+
+/* The tour opens each page as it explains it. The page's own router (hashchange) shows it; replace keeps the tour out of the browser history. */
+function onboardingGoTo(view) {
+    if (window.location.hash !== '#' + view) window.location.replace('#' + view);
+    window.scrollTo(0, 0);
+}
+
+async function startOnboarding() {
+    ONBOARDING_FACTS = await loadOnboardingFacts();
+    ONBOARDING = window.Onboarding?.mount({
+        role: 'admin', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: $('ob-card'), steps: ONBOARDING_STEPS, getItems: onboardingItems,
+        goTo: onboardingGoTo, homeView: 'dashboard',
+    });
+    window.addEventListener('hashchange', async () => { ONBOARDING_FACTS = await loadOnboardingFacts(); ONBOARDING?.refresh(); });
+}
+
 (async function init() {
 
     if (previewRequested()) {
@@ -4802,6 +4696,7 @@ function initLogs() {
         renderSystemStatus();
         initBulkUpload();
         route();
+        await startOnboarding();
         return;
     }
 
@@ -4850,6 +4745,7 @@ function initLogs() {
     initBulkUpload();
 
     route();
+    await startOnboarding();
 })();
 
 })();

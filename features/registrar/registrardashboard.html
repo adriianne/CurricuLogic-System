@@ -58,6 +58,8 @@
             </a>
         </nav>
 
+        <div class="ob-card" id="ob-card" hidden></div>
+
         <p class="side-foot">
             University of Cebu
         </p>
@@ -132,6 +134,9 @@
                         <span class="stat-go">View <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
                     </a>
                 </div>
+
+                <!-- Academic term (db/141): the Registrar's Office changes it. shared/js/app/termcontrol.js -->
+                <div id="term-root"></div>
 
                 <div class="dash-grid is-queue">
                     <section class="card" id="attention-card">
@@ -509,6 +514,12 @@
             </section>
 
         </div>
+
+        <footer class="app-footer">
+            <span class="app-footer-brand"><span class="brand-c">C</span>urricu<span class="brand-logic">Logic</span> · Registrar</span>
+            <span>&copy; 2026 CurricuLogic. A capstone project of the College of Computer Studies, University of Cebu.</span>
+            <a href="../auth/html/privacynotice.html">Privacy notice</a>
+        </footer>
     </div>
 </div>
 
@@ -544,6 +555,8 @@
 <script src="../../shared/js/app/motion.js"></script>
 <script src="../../shared/js/records/dashboardsummary.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/onboarding.js"></script>
+<script src="../../shared/js/app/termcontrol.js"></script>
 <script src="registrardashboard.js"></script>
 </body>
 </html>

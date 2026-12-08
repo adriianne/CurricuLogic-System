@@ -7132,6 +7132,45 @@ async function showDemandNames(tr) {
 }
 
 
+/* ---------- first-visit guide: the tour and the Getting started checklist (shared/js/app/onboarding.js) ---------- */
+
+const ONBOARDING_STEPS = [
+    { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'You run your programme\'s curriculum, schedule and grades from here. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
+    { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as your programme is set up. The ones that depend on someone else show who is expected to do them.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Prospectus', text: 'The curriculum versions. One is active for the programme, and it is the one students are checked against. Publish, retire or restore a version here.' },
+    { view: 'curriculum', target: '.side-nav a[data-view="curriculum"]', title: 'Curriculum', text: 'Every subject in the active curriculum. Open a subject to edit the conditions a student must meet before taking it.' },
+    { view: 'schedule', target: '.side-nav a[data-view="schedule"]', title: 'Schedule', text: 'Which subjects run this term, and when. The term is set by the Registrar\'s Office. A student is only offered a subject that has a schedule.' },
+    { view: 'offsem', target: '.side-nav a[data-view="offsem"]', title: 'Off-sem sections', text: 'Post a section of a subject from another semester in the current term, for a student who failed it or is behind.' },
+    { view: 'students', target: '.side-nav a[data-view="students"]', title: 'Students', text: 'The students of your programme. Open one to see their grades, their progress and their approved plan. You can also unlock a subject for them despite its prerequisite.' },
+    { view: 'reports', target: '.side-nav a[data-view="reports"]', title: 'Reports', text: 'How your programme\'s students stand. Print a report, or save it as an Excel or CSV file.' },
+    { view: 'grades', target: '.side-nav a[data-view="grades"]', title: 'Grade upload', text: 'Upload grades from Excel or CSV. Every row is checked against the student directory and the curriculum before anything is saved.' },
+    { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your details and your photo.' },
+    { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy running your programme! You can take the tour again any time from the Getting started box.', button: 'Get started' },
+];
+
+let ONBOARDING = null;
+
+/* The checklist reads the numbers this page already keeps for the programme being worked on (READY). The Administrator
+   makes the student accounts, so that step shows who is expected until it is done. */
+function onboardingItems() {
+    return [
+        { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
+        { id: 'curriculum', label: 'Publish the curriculum', done: !!READY.prospectus && READY.subjects > 0, go: '#prospectus' },
+        { id: 'schedule', label: 'Publish the schedule for this term', done: READY.offerings > 0, go: '#schedule' },
+        { id: 'students', label: 'Students are registered', done: READY.students > 0, go: '#students', who: 'Administrator' },
+        { id: 'grades', label: 'Upload the students\' grades', done: READY.gradeFiles > 0, go: '#grades' },
+    ];
+}
+
+async function startOnboarding() {
+    ONBOARDING = window.Onboarding?.mount({
+        role: 'department', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        steps: ONBOARDING_STEPS, getItems: onboardingItems,
+    });
+    window.addEventListener('hashchange', async () => { try { await loadReadiness(); } catch { /* keep the last numbers */ } ONBOARDING?.refresh(); });
+}
+
+
 /* boot */
 
 (async function init() {
@@ -7146,6 +7185,7 @@ async function showDemandNames(tr) {
         await loadReadiness();
         await loadCurriculum();
         route();
+        await startOnboarding();
         return;
     }
 
@@ -7209,6 +7249,7 @@ async function showDemandNames(tr) {
     await loadReadiness();
     await loadCurriculum();
     route();
+    await startOnboarding();
 })();
 
 })();

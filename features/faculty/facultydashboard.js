@@ -2422,6 +2422,39 @@ $('view-requests')?.addEventListener('click', async (e) => {
 });
 
 
+/* ---------- first-visit guide: the tour and the Getting started checklist (shared/js/app/onboarding.js) ---------- */
+
+const ONBOARDING_STEPS = [
+    { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'You are a faculty adviser. You review the subject plans your students send, and you can look up their records. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
+    { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as things get ready. The ones that depend on someone else show who is expected to do them.' },
+    { view: 'students', target: '.side-nav a[data-view="students"]', title: 'Students', text: 'Search by name or student ID, then open a student to see their academic record. Access is logged, so open only records you have an advising reason to see.' },
+    { view: 'requests', target: '.side-nav a[data-view="requests"]', title: 'Advising requests', text: 'Subject plans your students send. The system already checked each subject, so you open a request to review it and approve or reject it.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Prospectus', text: 'The curriculum a student\'s record is checked against, for each year. Use it as a guide when advising: a student may still be on an older version. Read-only.' },
+    { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your details and your photo.' },
+    { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy advising your students! You can take the tour again any time from the Getting started box.', button: 'Get started' },
+];
+
+let ONBOARDING = null;
+
+/* The checklist reads numbers this page already keeps: the student counts and the plans waiting for this adviser. Students are
+   made by the Administrator and their grades are uploaded by the Department, so those steps show who is expected. */
+function onboardingItems() {
+    return [
+        { id: 'password', label: 'Choose your own password', done: true, go: '#profile' },
+        { id: 'students', label: 'Students are in your programme', done: COUNTS.total > 0, go: '#students', who: 'Administrator' },
+        { id: 'grades', label: 'Grades are on file for students', done: COUNTS.verified > 0, go: '#students/verified', who: 'Department' },
+        { id: 'requests', label: 'No plans are waiting for your review', done: REQUEST_COUNT === 0 && !REQUEST_FAILED, go: '#requests' },
+    ];
+}
+
+async function startOnboarding() {
+    ONBOARDING = window.Onboarding?.mount({
+        role: 'faculty', userId: PREVIEW ? 'preview' : AUTH_UID, cardEl: document.getElementById('ob-card'),
+        steps: ONBOARDING_STEPS, getItems: onboardingItems,
+    });
+}
+
+
 (async function init() {
 
     if (previewRequested()) {
@@ -2434,6 +2467,7 @@ $('view-requests')?.addEventListener('click', async (e) => {
         await loadStudents();
         loadRequestCount();
         route();
+        await startOnboarding();
         return;
     }
 
@@ -2496,6 +2530,7 @@ $('view-requests')?.addEventListener('click', async (e) => {
     loadRequestCount();
     startRequestRefresh();
     route();
+    await startOnboarding();
 })();
 
 })();
