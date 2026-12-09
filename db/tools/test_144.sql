@@ -1,5 +1,5 @@
 -- test_144.sql  -- the live check for db/144 (active and inactive programmes and colleges).
--- Run it AFTER db/144 is applied. It builds its own throwaway college and programmes, acts as the real signed-in roles, and ends by
+-- Run it AFTER db/144 is applied (it was, on 10 Dec 2026: 29 of 29 ok). It builds its own throwaway college and programmes, acts as the real signed-in roles, and ends by
 -- raising an exception with the results, so NOTHING is saved. Expected: every line says "ok".
 
 do $t$

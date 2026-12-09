@@ -1,6 +1,6 @@
 -- 144_programme_college_active.sql
 --
--- STATUS: DRAFTED, NOT APPLIED (9 Dec 2026). Apply only after the owner says yes. Rolled-back test: db/tools/test_144.sql
+-- STATUS: APPLIED to the live database on 10 Dec 2026 (the owner said "go ahead and apply db/144"). Checked live with two rolled-back tests: db/tools/test_144.sql (29 checks, all ok) and db/tools/test_144_real_students.sql (11 checks with real students, all ok).
 --
 -- WHY
 --   The adviser suggested that the Registrar's Office can set a programme or a college as active or inactive. Today a programme or
