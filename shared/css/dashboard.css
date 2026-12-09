@@ -4623,3 +4623,56 @@ html[data-theme="dark"] .ob-tag { color: #fcd34d; }
 .main:has(> .app-footer) > .content { flex: 1 0 auto; }
 @media (max-width: 760px) { .app-footer { flex-direction: column; align-items: flex-start; padding: 1rem var(--s3, 1.25rem); } }
 @media print { .app-footer { display: none; } }
+
+/* Registrar > Programs: active and inactive (db/144) */
+.pm-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.pm-showoff { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.86rem; color: var(--slate); cursor: pointer; }
+.pm-showoff input { accent-color: var(--indigo); }
+.pm-college.pm-off { border-style: dashed; }
+.pm-college.pm-off .card-title { color: var(--slate); }
+.pm-table tr.pm-off td { color: var(--slate); }
+.pm-table tr.pm-off td:first-child strong { text-decoration: none; }
+.pm-table .pill { margin-left: 0.4rem; vertical-align: middle; }
+.pm-college .card-title .pill { margin-left: 0.5rem; vertical-align: middle; }
+.pm-actions .btn-link[disabled] { opacity: 0.45; cursor: not-allowed; text-decoration: none; }
+.pm-confirm { margin: 0 0 var(--s2); padding: var(--s2) var(--s3); border: 1px solid #fcd9a8; border-radius: 10px; background: rgba(251, 191, 36, 0.12); }
+.pm-confirm p { margin: 0 0 0.65rem; font-size: 0.9rem; line-height: 1.5; }
+.pm-confirm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.pm-confirm-row label { font-size: 0.84rem; font-weight: 600; }
+.pm-confirm-row input { flex: 1 1 16rem; min-width: 0; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+@media (max-width: 520px) { .pm-confirm-row .btn-primary { width: 100%; justify-content: center; } }
+/* Administrator > Programs: an inactive programme is shown muted (db/144) */
+.data-table tr.row-off td { color: var(--slate); }
+.pm-table th:nth-child(4) { width: 15rem; }          /* room for Edit and Make inactive side by side */
+.pm-table td.pm-actions .btn-link + .btn-link { margin-left: 0.25rem; }
+.pm-table th:nth-child(1) { width: 11rem; }          /* the code plus the Inactive tag, without running into the name */
+.pm-table td:first-child { white-space: nowrap; }
+
+/* Active and inactive in colour (db/144): green is "open for new things", rose is "nothing new can be added". */
+.pill.off { background: #ffe4e6; color: #be123c; }
+.pm-chips { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; }
+.pm-chip { display: inline-flex; align-items: center; padding: 0.22rem 0.7rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: rgba(79, 70, 229, 0.1); color: var(--indigo-dark); }
+.pm-chip.on { background: #dcfce7; color: var(--green); }
+.pm-chip.warn { background: #fef3c7; color: #92400e; }
+.pm-chip.off { background: #ffe4e6; color: #be123c; }
+.pm-summary { color: inherit; }
+.pm-college.pm-on { border-left: 4px solid #34d399; }
+.pm-college.pm-off { border-left: 4px solid #fb7185; border-left-style: solid; background: #fff8f9; }
+.pm-table tr.pm-off td, .data-table tr.row-off td { background: rgba(244, 63, 94, 0.05); }
+.btn-link.pm-btn-off { color: #be123c; border-color: #fecdd3; background: #fff1f2; }
+.btn-link.pm-btn-off:hover { background: #ffe4e6; border-color: #fda4af; }
+.btn-link.pm-btn-on { color: var(--green); border-color: #a7f3d0; background: #ecfdf5; }
+.btn-link.pm-btn-on:hover:not([disabled]) { background: #d1fae5; border-color: #6ee7b7; }
+.pm-confirm { border-left: 4px solid #f59e0b; }
+html[data-theme="dark"] .pill.off { background: rgba(248, 113, 113, 0.17); color: #fca5a5; }
+html[data-theme="dark"] .pm-chip { background: rgba(157, 151, 255, 0.18); color: #cfcbff; }
+html[data-theme="dark"] .pm-chip.on { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
+html[data-theme="dark"] .pm-chip.warn { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+html[data-theme="dark"] .pm-chip.off { background: rgba(248, 113, 113, 0.17); color: #fca5a5; }
+html[data-theme="dark"] .pm-college.pm-on { border-left-color: #34d399; }
+html[data-theme="dark"] .pm-college.pm-off { border-left-color: #f87171; background: rgba(248, 113, 113, 0.06); }
+html[data-theme="dark"] .pm-table tr.pm-off td, html[data-theme="dark"] .data-table tr.row-off td { background: rgba(248, 113, 113, 0.07); }
+html[data-theme="dark"] .btn-link.pm-btn-off { color: #fca5a5; border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.12); }
+html[data-theme="dark"] .btn-link.pm-btn-off:hover { background: rgba(248, 113, 113, 0.2); }
+html[data-theme="dark"] .btn-link.pm-btn-on { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.12); }
+html[data-theme="dark"] .btn-link.pm-btn-on:hover:not([disabled]) { background: rgba(52, 211, 153, 0.2); }

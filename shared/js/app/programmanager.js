@@ -53,6 +53,9 @@ function friendly(raw) {
     if (/already exists/i.test(text)) return { title: 'That programme code is already used.', tip: 'Choose a different code, or change the existing programme in its college card.' };
     if (/only the registrar/i.test(text)) return { title: 'You are not allowed to do this.', tip: "Only the Registrar's Office can add or change colleges and programmes. Sign in with a Registrar account." };
     if (/choose a college/i.test(text)) return { title: 'Please choose a college.', tip: 'Pick one from the list, or add it first in the "Add a college" card.' };
+    if (/already (active|inactive)/i.test(text)) return { title: `It is already ${/inactive/i.test(text) ? 'inactive' : 'active'}.`, tip: 'Another person may have just changed it. Reload the page to see how it is now.' };
+    if (/college is inactive/i.test(text)) return { title: 'Its college is inactive.', tip: 'Make the college active first. Then a programme can be added to it or made active.' };
+    if (/reason/i.test(text)) return { title: 'Please give a reason.', tip: 'Write 3 to 300 characters, so the history says why it was made inactive.' };
     if (/failed to fetch|network|connection|timed? ?out|load failed/i.test(text)) return { title: 'The connection was lost.', tip: 'Nothing was saved. Check your internet connection, then press the button again. What you typed is still there.' };
     if (/not found/i.test(text)) return { title: 'That item no longer exists.', tip: 'Another person may have changed it. Reload the page and try again.' };
     return { title: 'The change could not be saved.', tip: text || 'Please try again, or reload the page.' };
@@ -94,18 +97,42 @@ const options = (colleges, chosen) => '<option value="">Select college…</optio
 const inCollege = (programs, c) => programs.filter((p) => String(p.college ?? '').trim().toLowerCase() === c.name.toLowerCase());
 const orphansOf = (programs, colleges) => programs.filter((p) => !colleges.some((c) => c.name.toLowerCase() === String(p.college ?? '').trim().toLowerCase()));
 
+/* A programme or college row from before db/144 has no flag at all: it counts as active. */
+const isActive = (x) => x?.is_active !== false;
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+/* A programme whose college is inactive (so it cannot be made active on its own). */
+const inactiveCollege = (colleges, p) => (colleges ?? []).some((c) => !isActive(c) && c.name.toLowerCase() === String(p.college ?? '').trim().toLowerCase());
+/* "27 students stay as they are." or nothing at all when the number could not be read. */
+const studentsLine = (n) => (n === null || n === undefined ? '' : `${plural(n, 'student')} stay as they are.`);
+
 function html(state) {
     const { programs, colleges, editProgram, editCollege } = state;
+    const showOff = !!state.showInactive;                    // inactive programmes and colleges are hidden until the Registrar asks to see them
+    const canToggle = state.canToggle !== false;             // false only while the database has no active/inactive flag yet (before db/144)
+    const confirming = state.confirming ?? null;             // { kind: 'program' | 'college', id, students } while the reason is being asked
     const deans = state.deans ?? null;     // programme id -> names of its active Deans; null when they could not be read
     const deanCell = (p) => {
         if (!deans) return '<span class="dim" title="The Deans could not be read">—</span>';
         const names = deans.get(p.id) ?? [];
-        return names.length
-            ? names.map((n) => `<span class="pm-dean">${esc(n)}</span>`).join('')
-            : '<span class="pill waiting" title="No Department account covers this programme yet. The Administrator creates or assigns one.">Needs a Dean</span>';
+        if (names.length) return names.map((n) => `<span class="pm-dean">${esc(n)}</span>`).join('');
+        return isActive(p)
+            ? '<span class="pill waiting" title="No Department account covers this programme yet. The Administrator creates or assigns one.">Needs a Dean</span>'
+            : '<span class="dim">—</span>';
     };
-    const needDean = deans ? programs.filter((p) => !(deans.get(p.id) ?? []).length).length : 0;
-    const needIn = (list) => (deans ? list.filter((p) => !(deans.get(p.id) ?? []).length).length : 0);
+    const activePrograms = programs.filter(isActive);
+    const needDean = deans ? activePrograms.filter((p) => !(deans.get(p.id) ?? []).length).length : 0;
+    const needIn = (list) => (deans ? list.filter((p) => isActive(p) && !(deans.get(p.id) ?? []).length).length : 0);
+
+    const offTag = (p) => (isActive(p)
+        ? (canToggle ? ' <span class="pill ok" title="New registrations, accounts and sections can be added.">Active</span>' : '')
+        : ' <span class="pill off" title="Nothing new can be added to this programme. Its students and staff keep working.">Inactive</span>');
+    const programToggle = (p) => {
+        if (!canToggle) return '';
+        if (isActive(p)) return ' <button type="button" class="btn-link pm-btn-off" data-pm="ask-off-program">Make inactive</button>';
+        return inactiveCollege(colleges, p)
+            ? ' <button type="button" class="btn-link pm-btn-on" data-pm="activate-program" disabled title="Its college is inactive. Make the college active first.">Make active</button>'
+            : ' <button type="button" class="btn-link pm-btn-on" data-pm="activate-program">Make active</button>';
+    };
 
     const programRow = (p) => (editProgram === p.id ? `
         <tr data-program="${esc(p.id)}">
@@ -116,11 +143,11 @@ function html(state) {
             <td class="pm-actions"><button type="button" class="btn-link" data-pm="save-program">Save</button>
                 <button type="button" class="btn-link" data-pm="cancel">Cancel</button></td>
         </tr>` : `
-        <tr data-program="${esc(p.id)}">
-            <td class="mono"><strong>${esc(p.code)}</strong></td>
+        <tr data-program="${esc(p.id)}"${isActive(p) ? '' : ' class="pm-off"'}>
+            <td class="mono"><strong>${esc(p.code)}</strong>${offTag(p)}</td>
             <td>${esc(p.name)}</td>
             <td>${deanCell(p)}</td>
-            <td class="pm-actions"><button type="button" class="btn-link" data-pm="edit-program">Edit</button></td>
+            <td class="pm-actions"><button type="button" class="btn-link" data-pm="edit-program">Edit</button>${programToggle(p)}</td>
         </tr>`);
 
     const table = (list) => `<div class="table-wrap"><table class="data-table pm-table">
@@ -136,50 +163,101 @@ function html(state) {
             <button type="submit" class="btn-primary" data-pm="add-program"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add programme</button>
         </form>`;
 
+    /* The question that comes before making something inactive: what it means, and the reason (required, kept in the history). */
+    const confirmBox = () => {
+        if (!confirming) return '';
+        const reasonRow = `
+            <div class="pm-confirm-row">
+                <label for="pm-reason">Reason (required)</label>
+                <input type="text" id="pm-reason" class="pm-reason" maxlength="300" placeholder="For example: no longer offered from next year" autocomplete="off">
+                <button type="button" class="btn-primary" data-pm="confirm-off">Make inactive</button>
+                <button type="button" class="btn-link" data-pm="cancel">Cancel</button>
+            </div>`;
+        const rule = 'Nothing new can be added to it: no registrations, new accounts, EDP list rows or off-semester sections. Its staff keep their access. You can make it active again at any time.';
+        if (confirming.kind === 'program') {
+            const p = programs.find((x) => x.id === confirming.id);
+            if (!p) return '';
+            return `<div class="pm-confirm" role="group" aria-label="Make ${esc(p.code)} inactive">
+                <p><strong>Make ${esc(p.code)} inactive?</strong> ${esc(studentsLine(confirming.students))} ${esc(rule)}</p>${reasonRow}</div>`;
+        }
+        const c = colleges.find((x) => x.id === confirming.id);
+        if (!c) return '';
+        const k = inCollege(programs, c).filter(isActive).length;
+        return `<div class="pm-confirm" role="group" aria-label="Make ${esc(c.name)} inactive">
+            <p><strong>Make ${esc(c.name)} inactive?</strong> Its ${esc(plural(k, 'active programme'))} become inactive too. ${esc(studentsLine(confirming.students))} ${esc(rule)} Making the college active again does not bring its programmes back: make each one active by itself.</p>${reasonRow}</div>`;
+    };
+    const holdsConfirm = (c, all) => !!confirming && ((confirming.kind === 'college' && confirming.id === c?.id) || (confirming.kind === 'program' && all.some((p) => p.id === confirming.id)));
+
     const collegeCard = (c) => {
-        const list = inCollege(programs, c);
+        const off = !isActive(c);
+        const all = inCollege(programs, c);
+        const list = showOff ? all : all.filter(isActive);
+        const hidden = all.length - list.length;
+        const shownCount = off ? all.length : all.filter(isActive).length;
         const need = needIn(list);
-        const note = `${list.length} programme${list.length === 1 ? '' : 's'}${need ? ` · ${need} need${need === 1 ? 's' : ''} a Dean` : ''}`;
+        const note = `${plural(shownCount, 'programme')}${need ? ` · ${need} need${need === 1 ? 's' : ''} a Dean` : ''}${hidden ? ` · ${hidden} inactive hidden` : ''}`;
         const head = editCollege === c.id
             ? `<div class="pm-college-edit" data-college="${esc(c.id)}">
                    <input class="pm-edit-college-name" value="${esc(c.name)}" maxlength="100" aria-label="College name">
                    <button type="button" class="btn-link" data-pm="save-college">Save</button>
                    <button type="button" class="btn-link" data-pm="cancel">Cancel</button>
                </div>`
-            : `<span class="card-title"><i class="fa-solid fa-building-columns" aria-hidden="true"></i> ${esc(c.name)}</span>`;
+            : `<span class="card-title"><i class="fa-solid fa-building-columns" aria-hidden="true"></i> ${esc(c.name)}${off ? ' <span class="pill off" title="Nothing new can be added to this college or its programmes. Its students and staff keep working.">Inactive</span>' : (canToggle ? ' <span class="pill ok">Active</span>' : '')}</span>`;
+        const toggle = !canToggle ? '' : off
+            ? ` <button type="button" class="btn-link pm-btn-on" data-pm="activate-college" data-college="${esc(c.id)}">Make active</button>`
+            : ` <button type="button" class="btn-link pm-btn-off" data-pm="ask-off-college" data-college="${esc(c.id)}">Make inactive</button>`;
+        const empty = hidden
+            ? '<p class="dim pm-none">All its programmes are inactive. Choose "Show inactive" above to see them.</p>'
+            : off ? '<p class="dim pm-none">No programme in this college.</p>'
+                : '<p class="dim pm-none">No programme in this college yet. Add the first one below.</p>';
         return `
-        <section class="card pm-college" data-pm-card="c-${esc(c.id)}" data-college-id="${esc(c.id)}">
+        <section class="card pm-college ${off ? 'pm-off' : canToggle ? 'pm-on' : ''}" data-pm-card="c-${esc(c.id)}" data-college-id="${esc(c.id)}">
             <div class="card-head">${head}
-                <span class="card-note">${esc(note)}${editCollege === c.id ? '' : ` <button type="button" class="btn-link" data-pm="edit-college" data-college="${esc(c.id)}">Rename</button>`}</span>
+                <span class="card-note">${esc(note)}${editCollege === c.id ? '' : ` <button type="button" class="btn-link" data-pm="edit-college" data-college="${esc(c.id)}">Rename</button>${toggle}`}</span>
             </div>
             <div class="card-body">
                 <div class="msg pm-msg" role="status"></div>
-                ${list.length ? table(list) : '<p class="dim pm-none">No programme in this college yet. Add the first one below.</p>'}
-                ${addRow(c)}
+                ${holdsConfirm(c, all) ? confirmBox() : ''}
+                ${off ? '<p class="term-hint">This college is inactive. Nothing new can be added to it or its programmes until it is made active again.</p>' : ''}
+                ${list.length ? table(list) : empty}
+                ${off ? '' : addRow(c)}
             </div>
         </section>`;
     };
 
-    const lost = orphansOf(programs, colleges);
+    const lostAll = orphansOf(programs, colleges);
+    const lost = showOff ? lostAll : lostAll.filter(isActive);
     const orphanCard = lost.length ? `
         <section class="card pm-college" data-pm-card="orphans">
             <div class="card-head"><span class="card-title"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in a college yet</span>
                 <span class="card-note">${lost.length} programme${lost.length === 1 ? '' : 's'}</span></div>
             <div class="card-body">
                 <div class="msg pm-msg" role="status"></div>
+                ${holdsConfirm(null, lostAll) ? confirmBox() : ''}
                 <p class="term-hint">These programmes name a college that is not on the list. Use Edit, then "Move to", to put each one in a college.</p>
                 ${table(lost)}
             </div>
         </section>` : '';
 
-    const summary = `${colleges.length} college${colleges.length === 1 ? '' : 's'} · ${programs.length} programme${programs.length === 1 ? '' : 's'}`
-        + (needDean ? ` · ${needDean} need${needDean === 1 ? 's' : ''} a Dean` : '');
+    // Inactive things are counted once: an inactive college, plus the inactive programmes that are not simply inside one.
+    const inactiveCount = colleges.filter((c) => !isActive(c)).length + programs.filter((p) => !isActive(p) && !inactiveCollege(colleges, p)).length;
+    const shownColleges = (showOff ? colleges : colleges.filter(isActive)).slice().sort((a, b) => Number(!isActive(a)) - Number(!isActive(b)));
+    const activeColleges = colleges.filter(isActive).length;
+    const summary = `${plural(activeColleges, 'college')} · ${plural(activePrograms.length, 'programme')}`
+        + (needDean ? ` · ${needDean} need${needDean === 1 ? 's' : ''} a Dean` : '')
+        + (inactiveCount ? ` · ${inactiveCount} inactive` : '');
+    const chips = `<span class="pm-chips"><span class="pm-chip">${esc(plural(activeColleges, 'college'))}</span>`
+        + `<span class="pm-chip on">${esc(plural(activePrograms.length, 'programme'))}</span>`
+        + (needDean ? `<span class="pm-chip warn">${needDean} need${needDean === 1 ? 's' : ''} a Dean</span>` : '')
+        + (inactiveCount ? `<span class="pm-chip off">${inactiveCount} inactive</span>` : '') + '</span>';
+    const showToggle = inactiveCount && canToggle
+        ? `<label class="pm-showoff"><input type="checkbox" data-pm="toggle-inactive"${showOff ? ' checked' : ''}> Show inactive (${inactiveCount})</label>` : '';
 
     return `
-        <div class="pm-summary"><strong>${esc(summary)}</strong></div>
+        <div class="pm-summary" aria-label="${esc(summary)}">${chips}${showToggle}</div>
         ${needDean ? `<p class="term-hint pm-dean-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A programme without a Dean cannot have a curriculum or a schedule yet. Ask the Administrator to create a Department account for it, or add it to a Dean's programmes in Staff management.</p>` : ''}
         <section class="card" data-pm-card="college">
-            <div class="card-head"><span class="card-title">Add a college</span><span class="card-note">${colleges.length} on the list</span></div>
+            <div class="card-head"><span class="card-title">Add a college</span><span class="card-note">${plural(activeColleges, 'active college')} on the list</span></div>
             <div class="card-body">
                 <div class="msg pm-msg" role="status"></div>
                 <form class="pm-add-college" data-pm-form="college">
@@ -201,16 +279,19 @@ function html(state) {
                 <p class="term-hint">A new college gets its own card below, where more programmes can be added.</p>
             </div>
         </section>
-        ${colleges.length ? colleges.map(collegeCard).join('') : '<p class="dim">No college yet. Add the first one above.</p>'}
+        ${shownColleges.length ? shownColleges.map(collegeCard).join('') : '<p class="dim">No college yet. Add the first one above.</p>'}
         ${orphanCard}`;
 }
 
 const SAMPLE = {
-    colleges: [{ id: 1, name: 'College of Computer Studies' }, { id: 2, name: 'College of Nursing' }, { id: 3, name: 'College of Criminology' }],
-    programs: [{ id: 1, code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' },
-        { id: 2, code: 'ACT', name: 'Associate in Computer Technology', college: 'College of Computer Studies' },
-        { id: 3, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing' }],
+    colleges: [{ id: 1, name: 'College of Computer Studies', is_active: true }, { id: 2, name: 'College of Nursing', is_active: true }, { id: 3, name: 'College of Criminology', is_active: false }],
+    programs: [{ id: 1, code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies', is_active: true },
+        { id: 2, code: 'ACT', name: 'Associate in Computer Technology', college: 'College of Computer Studies', is_active: true },
+        { id: 3, code: 'BSN', name: 'BS Nursing', college: 'College of Nursing', is_active: true },
+        { id: 4, code: 'MIT', name: 'Master in Information Technology', college: 'College of Computer Studies', is_active: false },
+        { id: 5, code: 'BSCRIM', name: 'BS Criminology', college: 'College of Criminology', is_active: false }],
     deans: [{ program_id: 1, dean_name: 'Pedro Reyes' }, { program_id: 2, dean_name: 'Pedro Reyes' }],
+    students: { 1: 36, 2: 40, 3: 27, 4: 0, 5: 28 },      // how many students each sample programme holds, for the "make inactive" question
 };
 
 /* program_deans() rows (db/138: a programme and the NAME of an active Dean, nothing else) -> Map(programme id -> ['Pedro Reyes', ...]).
@@ -229,7 +310,7 @@ function deanMap(rows) {
 const NEXT_FOCUS = { college: '.pm-new-college', card: '.pm-code' };
 
 async function mount(el, { client, onChange = () => {} }) {
-    const state = { programs: [], colleges: [], editProgram: null, editCollege: null, busy: false, card: 'college' };
+    const state = { programs: [], colleges: [], editProgram: null, editCollege: null, busy: false, card: 'college', showInactive: false, confirming: null, canToggle: true };
     /* text: a sentence, or { title, tip }. Built with textContent, so nothing typed can become markup. */
     const message = (text, ok = false) => {
         el.querySelectorAll('.pm-msg').forEach((box) => { box.textContent = ''; box.className = 'msg pm-msg'; });
@@ -249,13 +330,22 @@ async function mount(el, { client, onChange = () => {} }) {
     const draw = () => { el.innerHTML = html(state); };
     const load = async () => {
         if (!client) { state.programs = [...SAMPLE.programs]; state.colleges = [...SAMPLE.colleges]; state.deans = deanMap(SAMPLE.deans); return true; }
-        const [p, c, d] = await Promise.all([
-            client.from('program').select('id, code, name, college').order('code'),
-            client.from('college').select('id, name').order('name'),
+        let [p, c, d] = await Promise.all([
+            client.from('program').select('id, code, name, college, is_active').order('code'),
+            client.from('college').select('id, name, is_active').order('name'),
             // read-only, and only the Dean's name (db/138). If it cannot be read the page still works and the column shows a dash,
             // never "Needs a Dean": not being able to look is not the same as there being nobody.
             client.rpc('program_deans'),
         ]);
+        // Before db/144 the database has no active/inactive flag: read the old columns, and leave the buttons out.
+        state.canToggle = true;
+        if (/is_active/.test(`${p.error?.message ?? ''} ${c.error?.message ?? ''}`)) {
+            state.canToggle = false;
+            [p, c] = await Promise.all([
+                client.from('program').select('id, code, name, college').order('code'),
+                client.from('college').select('id, name').order('name'),
+            ]);
+        }
         if (p.error || c.error) {
             console.warn('programmes page:', (p.error ?? c.error).message);
             el.innerHTML = '<p class="dim">Could not load the programmes and colleges.</p>';
@@ -271,18 +361,19 @@ async function mount(el, { client, onChange = () => {} }) {
         if (!client) return message({ title: 'Preview only.', tip: 'Nothing is saved on this page.' });
         state.busy = true;
         let error = null;
+        let data = null;
         try {
-            ({ error } = await client.rpc(fn, args));
+            ({ data, error } = await client.rpc(fn, args));
         } catch (err) {
             error = { message: err?.message || 'The connection was lost.' };
         } finally {
             state.busy = false;
         }
         if (error) return message(friendly(error.message));
-        state.editProgram = state.editCollege = null;
+        state.editProgram = state.editCollege = state.confirming = null;
         if (!(await load())) return;
         draw();
-        message(typeof done === 'function' ? done() : done, true);
+        message(typeof done === 'function' ? done(data) : done, true);
         // after an add, the cursor goes back to the first box of the form that was used, ready for the next one
         const sel = state.card === 'college' ? NEXT_FOCUS.college : state.card.startsWith('c-') ? NEXT_FOCUS.card : null;
         if (sel) el.querySelector(`[data-pm-card="${state.card}"] ${sel}`)?.focus({ preventScroll: true });
@@ -301,8 +392,52 @@ async function mount(el, { client, onChange = () => {} }) {
     };
     const value = (root, selector) => root.querySelector(selector)?.value ?? '';
 
+    /* How many students a programme (or all the active programmes of a college) holds, for the "make inactive" question.
+       null when it could not be read: the question is then asked without a number, never with a wrong one. */
+    const countStudents = async (kind, id) => {
+        const ids = kind === 'program'
+            ? [id]
+            : inCollege(state.programs, state.colleges.find((c) => c.id === id) ?? { name: '' }).filter(isActive).map((p) => p.id);
+        if (!client) return ids.reduce((sum, i) => sum + (SAMPLE.students[i] ?? 0), 0);
+        if (!ids.length) return 0;
+        try {
+            const { count, error } = await client.from('university_student').select('*', { count: 'exact', head: true }).in('program_id', ids);
+            return error ? null : (count ?? 0);
+        } catch (err) {
+            return null;
+        }
+    };
+    const askOff = async (kind, id) => {
+        state.editProgram = state.editCollege = null;
+        state.confirming = { kind, id, students: await countStudents(kind, id) };
+        draw();
+        el.querySelector('.pm-reason')?.focus({ preventScroll: true });
+    };
+    /* After "Make inactive" the item would vanish from the list: show inactive ones, so the result and its message stay in sight. */
+    const confirmOff = (card) => {
+        const q = state.confirming;
+        if (!q) return;
+        const reason = clean(value(card, '.pm-reason'));
+        if (reason.length < 3) return message({ title: 'Please give a reason.', tip: 'Write 3 to 300 characters, so the history says why it was made inactive.' });
+        state.showInactive = true;
+        if (q.kind === 'program') {
+            const p = state.programs.find((x) => x.id === q.id);
+            return save('registrar_set_program_active', { p_id: q.id, p_active: false, p_reason: reason },
+                (r) => ({ title: `${p?.code ?? 'The programme'} is now inactive.`, tip: `${studentsLine(r?.students)} Nothing new can be added to it.`.trim() }));
+        }
+        const c = state.colleges.find((x) => x.id === q.id);
+        return save('registrar_set_college_active', { p_id: q.id, p_active: false, p_reason: reason },
+            (r) => ({ title: `${c?.name ?? 'The college'} is now inactive.`, tip: `${plural(r?.programmes_changed ?? 0, 'programme')} became inactive too. ${studentsLine(r?.students)}`.trim() }));
+    };
+
     /* In an edit row (a programme, or a college's name): Enter saves and Escape cancels, like the forms above it. */
     el.onkeydown = (ev) => {
+        // In the reason box of the "make inactive" question: Enter confirms and Escape cancels.
+        if (ev.target.classList?.contains('pm-reason') && ['Enter', 'Escape'].includes(ev.key)) {
+            ev.preventDefault();
+            ev.target.closest('.pm-confirm')?.querySelector(ev.key === 'Enter' ? '[data-pm="confirm-off"]' : '[data-pm="cancel"]')?.click();
+            return;
+        }
         const row = ev.target.closest?.('tr[data-program], div[data-college]');
         if (!row || !['Enter', 'Escape'].includes(ev.key)) return;
         const button = row.querySelector(ev.key === 'Enter' ? '[data-pm^="save-"]' : '[data-pm="cancel"]');
@@ -318,9 +453,23 @@ async function mount(el, { client, onChange = () => {} }) {
         const card = b.closest('[data-pm-card]');
         const row = b.closest('tr[data-program], div[data-college]');
         state.card = card?.dataset.pmCard ?? state.card;
-        if (act === 'cancel') { state.editProgram = state.editCollege = null; return draw(); }
-        if (act === 'edit-program') { state.editProgram = Number(row.dataset.program); state.editCollege = null; return draw(); }
-        if (act === 'edit-college') { state.editCollege = Number(b.dataset.college); state.editProgram = null; return draw(); }
+        if (act === 'toggle-inactive') { state.showInactive = !!b.checked; return draw(); }
+        if (act === 'cancel') { state.editProgram = state.editCollege = state.confirming = null; return draw(); }
+        if (act === 'ask-off-program') return askOff('program', Number(row.dataset.program));
+        if (act === 'ask-off-college') return askOff('college', Number(b.dataset.college));
+        if (act === 'confirm-off') return confirmOff(card);
+        if (act === 'activate-program') {
+            const p = state.programs.find((x) => x.id === Number(row.dataset.program));
+            return save('registrar_set_program_active', { p_id: Number(row.dataset.program), p_active: true, p_reason: null },
+                { title: `${p?.code ?? 'The programme'} is active again.`, tip: 'Registrations, new accounts and sections can be added to it again.' });
+        }
+        if (act === 'activate-college') {
+            const c = state.colleges.find((x) => x.id === Number(b.dataset.college));
+            return save('registrar_set_college_active', { p_id: Number(b.dataset.college), p_active: true, p_reason: null },
+                { title: `${c?.name ?? 'The college'} is active again.`, tip: 'Its programmes stay inactive until you make each one active by itself.' });
+        }
+        if (act === 'edit-program') { state.editProgram = Number(row.dataset.program); state.editCollege = state.confirming = null; return draw(); }
+        if (act === 'edit-college') { state.editCollege = Number(b.dataset.college); state.editProgram = state.confirming = null; return draw(); }
         if (act === 'save-college') {
             const checked = collegeProblem(value(row, '.pm-edit-college-name'));
             if (checked.error) return message(checked.error);
@@ -362,5 +511,5 @@ async function mount(el, { client, onChange = () => {} }) {
     if (await load()) draw();
 }
 
-return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap, inCollege, orphansOf, sameCollege };
+return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap, inCollege, orphansOf, sameCollege, isActive, inactiveCollege };
 }));

@@ -32,7 +32,15 @@ const LOGIN_PAGE = '../auth/html/adminloginpage.html';
 let AUTH_UID = null;
 let ADMIN    = null;
 let STAFF    = [];
-let PROGRAMS = [];                 // [{ id, code, name }]
+let PROGRAMS = [];                 // [{ id, code, name, is_active }]
+/* db/144: a programme the Registrar's Office made inactive takes nothing new. One with no flag (before that migration) is active. */
+const activePrograms = () => PROGRAMS.filter((p) => p.is_active !== false);
+/* The programmes with their flag. Before db/144 the column does not exist: read the old columns instead, and all count as active. */
+async function readPrograms(columns) {
+    const first = await supabase.from('program').select(`${columns}, is_active`).order('code');
+    if (first.error && /is_active/.test(first.error.message ?? '')) return supabase.from('program').select(columns).order('code');
+    return first;
+}
 let CURRICULA = null;              // Map: programme id -> Set of PUBLISHED curriculum years (null until loaded)
 let RETIRED_CURRICULA = new Map(); // Map: programme id -> Set of retired years (kept, but not offered for new students)
 let DRAFT_CURRICULA = new Map();   // Map: programme id -> Set of years that exist only as a draft (only used to word a message)
@@ -489,7 +497,7 @@ async function loadStaff(force = false) {
                     { id: 3, code: 'BSIS', name: 'BS Information Systems', college: 'College of Computer Studies' },
                     { id: 4, code: 'BSAI', name: 'BS Artificial Intelligence', college: 'College of Computer Studies' },
                     { id: 5, code: 'BSBA', name: 'BS Business Administration', college: 'College of Business' },
-                    { id: 6, code: 'BSA',  name: 'BS Accountancy', college: 'College of Business' }];
+                    { id: 6, code: 'BSA',  name: 'BS Accountancy', college: 'College of Business', is_active: false }];   // one inactive, to see the Status column
         PROGRAMS_READY = true;
         renderStats();
         renderStaff();
@@ -508,7 +516,7 @@ async function loadStaff(force = false) {
             .select('id, first_name, last_name, email, employee_id, department, program_id, is_approved, created_at'),
         supabase.from('department_staff')
             .select('id, first_name, last_name, email, employee_id, department, program_id, is_approved, created_at'),
-        supabase.from('program').select('id, code, name, college').order('code'),
+        readPrograms('id, code, name, college'),
         // Every programme a faculty member covers (db/107). Registrar and Department keep one.
         supabase.from('faculty_program').select('faculty_id, program_id'),
         // The same for a Registrar, with no college rule (db/110).
@@ -570,7 +578,7 @@ async function loadStudents(force = false) {
 
     // The Programme column needs the programme list even if Staff was never opened.
     if (!PROGRAMS_READY) {
-        const prog = await supabase.from('program').select('id, code, name');
+        const prog = await readPrograms('id, code, name');
         if (!prog.error) { PROGRAMS = prog.data ?? []; PROGRAMS_READY = true; }
     }
 
@@ -616,7 +624,7 @@ function renderProfileStats() {
     };
     set('p-stat-staff',    STAFF.length);
     set('p-stat-students', STUDENTS.length);
-    set('p-stat-programs', PROGRAMS.length);
+    set('p-stat-programs', activePrograms().length);
     set('p-stat-pending',  pending);
 }
 
@@ -1993,14 +2001,19 @@ function resolveProgramCode(typed) {
     const value = String(typed ?? '').trim();
     if (PROGRAMS.length === 0) return { value: '' };
 
-    const codes = PROGRAMS.map(p => p.code).join(', ');
+    const open = activePrograms();       // db/144: nothing new goes into an inactive programme
+    const codes = open.map(p => p.code).join(', ');
     if (value) {
         const match = PROGRAMS.find(p => p.code.toLowerCase() === value.toLowerCase());
+        if (match && match.is_active === false) {
+            return { error: `${match.code} is inactive, so no new account can be added to it. The Registrar's Office can make it active again.` };
+        }
         return match
             ? { value: match.code }
             : { error: `Unknown programme "${value}". Known programmes: ${codes}.` };
     }
-    if (PROGRAMS.length === 1) return { value: PROGRAMS[0].code };
+    if (open.length === 0) return { error: "No programme is active. The Registrar's Office makes a programme active on its Programs page." };
+    if (open.length === 1) return { value: open[0].code };
     return { error: `Choose a programme (${codes}).` };
 }
 
@@ -2117,7 +2130,7 @@ function downloadBulkTemplate() {
     // The programme chosen above the upload is the one the sample rows
     // carry; with "All programmes" it is the first that exists.
     const selected = $('bulk-program-filter')?.value || 'all';
-    const sample = CurriculogicBulkAccounts.templateProgram(PROGRAMS, selected);
+    const sample = CurriculogicBulkAccounts.templateProgram(activePrograms(), selected);
     const sampleProgram = sample?.code ?? '';
     const sampleCollege = sample?.college ?? knownColleges()[0] ?? '';
     // The Role chosen above the upload keeps only that role's sample row.
@@ -2462,7 +2475,7 @@ function refreshBulkProgramFilter() {
     if (!sel) return;
     const current = sel.value;
 
-    const codes = [...new Set(PROGRAMS.map(p => p.code))].sort();
+    const codes = [...new Set(activePrograms().map(p => p.code))].sort();
     sel.innerHTML = ['<option value="all">All programmes</option>']
         .concat(codes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`))
         .join('');
@@ -2992,19 +3005,20 @@ function renderProgramPicker() {
 
     // A Registrar may be made for the whole office (db/137), which is also the only way before any programme exists.
     const office = $('a-role')?.value === 'registrar';
-    if (PROGRAMS.length === 0) {
+    const open = activePrograms();       // db/144: only active programmes take a new account
+    if (open.length === 0) {
         sel.innerHTML = office
             ? '<option value="">All programmes (Registrar\'s Office)</option>'
-            : '<option value="">No programmes yet</option>';
+            : PROGRAMS.length ? '<option value="">No active programme</option>' : '<option value="">No programmes yet</option>';
         return;
     }
     sel.innerHTML =
         (office ? '<option value="">All programmes (Registrar\'s Office)</option>'
-            : PROGRAMS.length > 1 ? '<option value="">Select programme…</option>' : '') +
-        PROGRAMS.map(p =>
+            : open.length > 1 ? '<option value="">Select programme…</option>' : '') +
+        open.map(p =>
             `<option value="${escapeHtml(p.code)}">${escapeHtml(p.code)} — ${escapeHtml(p.name)}</option>`
         ).join('');
-    if (current && PROGRAMS.some(p => p.code === current)) sel.value = current;
+    if (current && open.some(p => p.code === current)) sel.value = current;
 }
 
 async function loadPrograms() {
@@ -3020,7 +3034,7 @@ async function loadPrograms() {
     }
 
     const [progs, faculty, registrar, department, studs, actives] = await Promise.all([
-        supabase.from('program').select('id, code, name, college').order('code'),
+        readPrograms('id, code, name, college'),
         // Each link comes with its account's is_approved: only active accounts are counted (db/130).
         supabase.from('faculty_program').select('program_id, faculty_staff(is_approved)'),
         supabase.from('registrar_program').select('program_id, registrar_staff(is_approved)'),
@@ -3061,7 +3075,7 @@ function renderPrograms() {
     const count = $('programs-count');
     if (!body) return;
 
-    if (count) count.textContent = PROGRAMS.length ? `${PROGRAMS.length}` : '';
+    if (count) count.textContent = PROGRAMS.length ? `${activePrograms().length}` : '';
 
     if (!PROGRAMS.length) {
         body.innerHTML = `
@@ -3078,7 +3092,7 @@ function renderPrograms() {
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>Code</th><th>Name</th><th>College</th>
+                        <th>Code</th><th>Name</th><th>College</th><th>Status</th>
                         <th class="prog-num">Faculty</th>
                         <th class="prog-num">Registrar</th>
                         <th class="prog-num">Department</th>
@@ -3089,11 +3103,15 @@ function renderPrograms() {
                 <tbody>
                     ${PROGRAMS.map(p => {
                         const st = PROGRAM_STATS.get(p.id) ?? { faculty: 0, registrar: 0, department: 0, students: 0, curriculum: false };
+                        const off = p.is_active === false;
                         return `
-                        <tr>
+                        <tr${off ? ' class="row-off"' : ''}>
                             <td class="mono"><strong>${escapeHtml(p.code)}</strong></td>
                             <td>${escapeHtml(p.name)}</td>
                             <td>${p.college ? escapeHtml(p.college) : '<span class="pill waiting">not set</span>'}</td>
+                            <td>${off
+                                ? '<span class="pill off" title="Nothing new can be added to it. Its students and staff keep working. The Registrar\'s Office can make it active again.">Inactive</span>'
+                                : '<span class="pill ok">Active</span>'}</td>
                             <td class="prog-num">${st.faculty}</td>
                             <td class="prog-num">${st.registrar}</td>
                             <td class="prog-num">${st.department}</td>
@@ -3153,7 +3171,7 @@ async function loadEdpList() {
     if (!supabase) return;
 
     if (!PROGRAMS_READY) {
-        const prog = await supabase.from('program').select('id, code, name');
+        const prog = await readPrograms('id, code, name');
         if (!prog.error) { PROGRAMS = prog.data ?? []; PROGRAMS_READY = true; }
     }
 
@@ -3344,7 +3362,7 @@ async function readEdpFile(file) {
     const fileIssue = CurriculogicUploadLimits.fileProblem(file, 'edplist');
     if (fileIssue) throw new Error(fileIssue);
     if (!PROGRAMS_READY && !PREVIEW && supabase) {
-        const prog = await supabase.from('program').select('id, code, name');
+        const prog = await readPrograms('id, code, name');
         if (!prog.error) { PROGRAMS = prog.data ?? []; PROGRAMS_READY = true; }
     }
 
@@ -4361,52 +4379,92 @@ const BACKUP_RESULT = {
     'not usable': ['bad', 'File not usable'],
 };
 
-function backupHistoryTable(lines, names) {
-    if (!lines.length) return '<p class="dim">No backup has been made yet.</p>';
-    const dash = '<span class="dim">—</span>';
-    const text = (v) => (v === null || v === undefined || v === '' ? dash : escapeHtml(String(v)));
+/* Both lists (Backup history and Check files history) are drawn the same way from the audit log: one row per backup or per file check. */
+const hDash = '<span class="dim">—</span>';
+const hText = (v) => (v === null || v === undefined || v === '' ? hDash : escapeHtml(String(v)));
+const hWhen = (ms) => escapeHtml(new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+const hBy = (b, names) => escapeHtml(names.get(b.actorId) ?? 'Removed account');
+const hResult = (b) => {
+    const [tone, label] = BACKUP_RESULT[b.result] ?? ['waiting', b.result];
+    return `<span class="pill ${tone}">${escapeHtml(label)}</span>${b.reason ? `<span class="row-sub">${escapeHtml(b.reason)}</span>` : ''}`;
+};
+const hFile = (b) => `${b.fileName ? `<span class="mono">${escapeHtml(b.fileName)}</span>` : hDash}${b.checksum ? `<span class="row-sub">${escapeHtml(String(b.checksum).slice(0, 16))}…</span>` : ''}`;
+
+function historyTable(lines, names, emptyText) {
+    if (!lines.length) return `<p class="dim">${emptyText}</p>`;
     return `<div class="table-wrap logs-scroll"><table class="data-table">
-        <thead><tr><th>Date and time</th><th>By</th><th>Activity</th><th>Result</th><th class="num">Tables</th><th class="num">Rows</th><th class="num">Size</th><th>File and checksum</th></tr></thead>
-        <tbody>${lines.map((b) => {
-            const [tone, label] = BACKUP_RESULT[b.result] ?? ['waiting', b.result];
-            return `<tr>
-                <td>${escapeHtml(new Date(b.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td>
-                <td>${escapeHtml(names.get(b.actorId) ?? 'Removed account')}</td>
-                <td>${b.kind === 'check' ? 'File check' : 'Backup'}</td>
-                <td><span class="pill ${tone}">${escapeHtml(label)}</span>${b.reason ? `<span class="row-sub">${escapeHtml(b.reason)}</span>` : ''}</td>
-                <td class="num">${text(b.tables)}</td>
-                <td class="num">${text(b.rows)}</td>
-                <td class="num">${b.bytes ? sizeText(Number(b.bytes)) : dash}</td>
-                <td>${b.fileName ? `<span class="mono">${escapeHtml(b.fileName)}</span>` : dash}${b.checksum ? `<span class="row-sub">${escapeHtml(String(b.checksum).slice(0, 16))}…</span>` : ''}</td>
-            </tr>`;
-        }).join('')}</tbody></table></div>`;
+        <thead><tr><th>Date and time</th><th>By</th><th>Result</th><th class="num">Tables</th><th class="num">Rows</th><th class="num">Size</th><th>File and checksum</th></tr></thead>
+        <tbody>${lines.map((b) => `<tr>
+                <td>${hWhen(b.at)}</td>
+                <td>${hBy(b, names)}</td>
+                <td>${hResult(b)}</td>
+                <td class="num">${hText(b.tables)}</td>
+                <td class="num">${hText(b.rows)}</td>
+                <td class="num">${b.bytes ? sizeText(Number(b.bytes)) : hDash}</td>
+                <td>${hFile(b)}</td>
+            </tr>`).join('')}</tbody></table></div>`;
 }
 
-/* The history card and the "Last backup" line, both from the audit log. */
+/* Backup history: the backups only (Completed, Failed, Not finished). File checks have their own card. */
+const backupHistoryTable = (lines, names) => historyTable(lines, names, 'No backup has been made yet.');
+/* Check files history: every time a backup file was checked (File is complete, File not usable). */
+const checkHistoryTable = (lines, names) => historyTable(lines, names, 'No backup file has been checked yet.');
+
+/* What the two cards show in preview mode (the page then has the PREVIEW MODE bar and no sign-in): sample rows, so the
+   cards can be seen and captured. They are never used outside preview. Newest first, like history(). */
+const SAMPLE_ACTOR = 'sample-administrator';
+function sampleBackupLines() {
+    const now = Date.now();
+    const hour = 3600000;
+    const day = 24 * hour;
+    const file = (ago) => `curriculogic-backup-${new Date(now - ago).toISOString().slice(0, 10)}-1030.json`;
+    const row = (ago, kind, result, more = {}) => ({ at: now - ago, actorId: SAMPLE_ACTOR, kind, result, tables: null, rows: null, bytes: null, fileName: null, checksum: null, reason: null, ...more });
+    const made = (ago, rows, bytes, checksum) => ({ tables: 34, rows, bytes, fileName: file(ago), checksum });
+    return [
+        row(1 * hour, 'check', 'complete', made(2 * hour, 9412, 3250000, '9f2c41ab7d03e65c11aa')),
+        row(2 * hour, 'backup', 'completed', made(2 * hour, 9412, 3250000, '9f2c41ab7d03e65c11aa')),
+        row(5 * day, 'check', 'not usable', { ...made(19 * day, 8630, 2900000, '4be08d12c9a7f30198bb'), reason: 'The data was changed after the backup was made (the checksum does not match).' }),
+        row(2 * day, 'backup', 'failed', { reason: 'The connection was lost while reading the grades table.' }),
+        row(2 * day + 4 * 60000, 'backup', 'unfinished'),
+        row(19 * day, 'check', 'complete', made(19 * day, 8630, 2900000, '4be08d12c9a7f30198bb')),
+        row(19 * day + 60000, 'backup', 'completed', made(19 * day, 8630, 2900000, '4be08d12c9a7f30198bb')),
+    ].sort((a, b) => b.at - a.at);
+}
+
+/* Both history cards and the "Last backup" line, all from the audit log. */
 async function loadLastBackup() {
     const el = $('backup-last');
     const box = $('backup-history');
-    if (PREVIEW || !supabase) {
-        if (box) box.innerHTML = '<p class="dim">Not shown in preview: the history comes from the audit log.</p>';
-        return;
-    }
-    const { data, error } = await supabase.from('audit_log')
-        .select('id, created_at, actor_id, action, new_values')
-        .or(window.DatabaseBackup.HISTORY_FILTER)
-        .order('id', { ascending: false }).limit(200);
-    if (error) {
+    const checkBox = $('backup-check-history');
+    const failed = () => {
         if (el) el.textContent = 'Last backup: could not be checked.';
-        if (box) box.innerHTML = '<p class="dim">The history could not be loaded.</p>';
-        return;
-    }
-    const lines = window.DatabaseBackup.history(data);
+        const note = '<p class="dim">The history could not be loaded.</p>';
+        if (box) box.innerHTML = note;
+        if (checkBox) checkBox.innerHTML = note;
+    };
+    let lines;
     const names = new Map();
-    const ids = [...new Set(lines.map((b) => b.actorId).filter(Boolean))];
-    if (ids.length) {
-        const { data: admins } = await supabase.from('system_administrator').select('user_id, first_name, last_name').in('user_id', ids);
-        for (const a of admins ?? []) names.set(a.user_id, [a.first_name, a.last_name].filter(Boolean).join(' '));
+    if (PREVIEW) {
+        lines = sampleBackupLines();
+        names.set(SAMPLE_ACTOR, 'System Admin');
+    } else if (!supabase) {
+        failed();
+        return;
+    } else {
+        const { data, error } = await supabase.from('audit_log')
+            .select('id, created_at, actor_id, action, new_values')
+            .or(window.DatabaseBackup.HISTORY_FILTER)
+            .order('id', { ascending: false }).limit(200);
+        if (error) { failed(); return; }
+        lines = window.DatabaseBackup.history(data);
+        const ids = [...new Set(lines.map((b) => b.actorId).filter(Boolean))];
+        if (ids.length) {
+            const { data: admins } = await supabase.from('system_administrator').select('user_id, first_name, last_name').in('user_id', ids);
+            for (const a of admins ?? []) names.set(a.user_id, [a.first_name, a.last_name].filter(Boolean).join(' '));
+        }
     }
-    if (box) box.innerHTML = backupHistoryTable(lines, names);
+    if (box) box.innerHTML = backupHistoryTable(lines.filter((b) => b.kind !== 'check'), names);
+    if (checkBox) checkBox.innerHTML = checkHistoryTable(lines.filter((b) => b.kind === 'check'), names);
     if (!el) return;
     const last = lines.find((b) => b.kind === 'backup' && b.result === 'completed');
     if (!last) { el.textContent = 'No backup has been made yet.'; return; }

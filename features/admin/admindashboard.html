@@ -719,7 +719,7 @@
                 <section class="card">
                     <div class="card-head">
                         <span class="card-title">Backup history</span>
-                        <span class="card-note">Every backup and file check, newest first. Also in System logs.</span>
+                        <span class="card-note">Every backup, newest first. Also in System logs.</span>
                     </div>
                     <div class="card-body" id="backup-history"><p class="dim">Checking.</p></div>
                 </section>
@@ -733,6 +733,14 @@
                         <input type="file" id="backup-check-file" accept=".json,application/json" aria-label="Choose a backup file to check">
                         <div id="backup-check-result" class="bk-result" role="status"></div>
                     </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <span class="card-title">Check files history</span>
+                        <span class="card-note">Every file check, newest first. Also in System logs.</span>
+                    </div>
+                    <div class="card-body" id="backup-check-history"><p class="dim">Checking.</p></div>
                 </section>
 
             </section>
@@ -852,6 +860,7 @@
                                     <option value="PRINT">Forms printed</option>
                                     <option value="UNLOCK">Force unlocks</option>
                                     <option value="CURRICULUM">Curriculum steps</option>
+                                    <option value="SWITCHED">Programmes and colleges made active or inactive</option>
                                 </select>
                                 <select id="logs-a-role" aria-label="Who did it">
                                     <option value="">Everyone</option>

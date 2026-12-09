@@ -33,7 +33,7 @@ describe('the cards', () => {
     });
     test('each card lists only its own programmes, whatever the case of the college name', () => {
         const card = (id) => out.split(`data-pm-card="c-${id}"`)[1].split('</section>')[0];
-        const codes = (id) => [...card(id).matchAll(/<td class="mono"><strong>([A-Z]+)<\/strong><\/td>/g)].map((m) => m[1]);
+        const codes = (id) => [...card(id).matchAll(/<td class="mono"><strong>([A-Z]+)<\/strong>(?: <span class="pill[^>]*>[^<]*<\/span>)?<\/td>/g)].map((m) => m[1]);
         assert.deepEqual(codes(1), ['BSIT', 'ACT']);
         assert.deepEqual(codes(2), ['BSN']);
         assert.deepEqual(codes(3), []);
@@ -68,8 +68,10 @@ describe('the cards', () => {
         assert.doesNotMatch(PM.html({ ...base, programs: programs.slice(0, 3) }), /orphans/);
     });
     test('the summary counts colleges, programmes and the ones that need a Dean', () => {
-        assert.match(out, /<strong>3 colleges · 4 programmes · 2 need a Dean<\/strong>/);
-        assert.match(PM.html({ ...base, programs: [programs[0]], colleges: [colleges[0]] }), /<strong>1 college · 1 programme<\/strong>/);
+        assert.match(out, /<span class="pm-chip">3 colleges<\/span><span class="pm-chip on">4 programmes<\/span><span class="pm-chip warn">2 need a Dean<\/span>/);
+        const one = PM.html({ ...base, programs: [programs[0]], colleges: [colleges[0]] });
+        assert.match(one, /<span class="pm-chip">1 college<\/span><span class="pm-chip on">1 programme<\/span><\/span>/);
+        assert.doesNotMatch(one, /pm-chip warn|pm-chip off/);
     });
     test('a college with a programme that has no Dean says so in its own card', () => {
         assert.match(out.split('data-pm-card="c-2"')[1].split('</section>')[0], /1 programme · 1 needs a Dean/);
@@ -129,9 +131,10 @@ describe('add a college, with or without its first programme', () => {
     test('the cursor goes back to the box that was just used', () => {
         assert.ok(src.includes("state.card === 'college' ? NEXT_FOCUS.college : state.card.startsWith('c-') ? NEXT_FOCUS.card : null"));
     });
-    test('the page only ever writes through the three Registrar functions', () => {
+    test('the page only ever writes through the five Registrar functions (three to save, two to make active or inactive)', () => {
         const calls = [...src.matchAll(/'(registrar_[a-z_]+)'/g)].map((m) => m[1]);
-        assert.deepEqual([...new Set(calls)].sort(), ['registrar_add_college_with_program', 'registrar_save_college', 'registrar_save_program']);
+        assert.deepEqual([...new Set(calls)].sort(), ['registrar_add_college_with_program', 'registrar_save_college', 'registrar_save_program',
+            'registrar_set_college_active', 'registrar_set_program_active']);
         assert.doesNotMatch(src, /\.delete\(|\.insert\(|\.update\(|\.upsert\(/);
     });
 });

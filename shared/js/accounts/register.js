@@ -114,10 +114,15 @@ async function loadPrograms() {
 
     if (!supabase) return fallback('To be confirmed by the Registrar');
 
-    const { data, error } = await supabase
+    // Only active programmes are offered (db/144). Before that migration the column does not exist: read them all, as before.
+    let { data, error } = await supabase
         .from('program')
         .select('id, code, name')
+        .eq('is_active', true)
         .order('code');
+    if (error && /is_active/.test(error.message ?? '')) {
+        ({ data, error } = await supabase.from('program').select('id, code, name').order('code'));
+    }
 
     if (error || !data?.length) {
         console.warn('register.js: could not load programs.', error?.message);

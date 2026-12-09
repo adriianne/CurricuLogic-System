@@ -41,7 +41,7 @@ describe('the programme form', () => {
         const out = PM.html(state);
         assert.ok(out.indexOf('data-pm-card="college"') < out.indexOf('data-pm-card="c-1"'));
         assert.match(out, /<th>Code<\/th><th>Name<\/th><th>Dean<\/th>/);
-        assert.match(out, /<td class="mono"><strong>BSN<\/strong><\/td>/);
+        assert.match(out, /<td class="mono"><strong>BSN<\/strong>(?: <span class="pill ok"[^>]*>Active<\/span>)?<\/td>/);
         assert.match(out, /data-pm="edit-college"/);
     });
     test('editing a college shows a box with Save and Cancel', () => {

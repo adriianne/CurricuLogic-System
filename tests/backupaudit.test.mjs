@@ -112,3 +112,67 @@ describe('Admin > Backup', () => {
         assert.match(admin, /if \(!recorded\) await window\.ReportFile\.logExport\('backup'/);
     });
 });
+
+describe('Admin > Backup: backups and file checks have a card each', () => {
+    const html = read('features/admin/admindashboard.html');
+    const cards = html.slice(html.indexOf('id="view-backup"'), html.indexOf('id="view-logs"'));
+    const at = (needle) => cards.indexOf(needle);
+
+    test('Backup history, then Check a backup file, then Check files history, in that order', () => {
+        assert.ok(at('>Backup history<') > 0 && at('>Check a backup file<') > at('>Backup history<') && at('>Check files history<') > at('>Check a backup file<'));
+        assert.match(cards, /id="backup-check-history"/);
+    });
+    test('each card says what it lists', () => {
+        assert.match(cards, /Every backup, newest first\. Also in System logs\./);
+        assert.match(cards, /Every file check, newest first\. Also in System logs\./);
+        assert.doesNotMatch(cards, /Every backup and file check/);
+    });
+    test('the backups card lists backups only and the checks card lists file checks only', () => {
+        assert.ok(admin.includes("backupHistoryTable(lines.filter((b) => b.kind !== 'check'), names)"));
+        assert.ok(admin.includes("checkHistoryTable(lines.filter((b) => b.kind === 'check'), names)"));
+    });
+    test('an empty list says so in its own words', () => {
+        assert.ok(admin.includes("'No backup has been made yet.'"));
+        assert.ok(admin.includes("'No backup file has been checked yet.'"));
+    });
+    test('both cards are refreshed after a file is checked, and say so when the history cannot be loaded', () => {
+        assert.match(admin, /await recordBackupEvent\('checked'[\s\S]*?loadLastBackup\(\);/);
+        assert.match(admin, /if \(box\) box\.innerHTML = note;\s*if \(checkBox\) checkBox\.innerHTML = note;/);
+    });
+    test('the check card shows complete and not usable as pills, with the reason under a bad one', () => {
+        assert.ok(admin.includes("complete:     ['ok', 'File is complete']"));
+        assert.ok(admin.includes("'not usable': ['bad', 'File not usable']"));
+        assert.ok(admin.includes('<span class="row-sub">${escapeHtml(b.reason)}</span>'));
+    });
+});
+
+describe('Admin > Backup in preview: sample rows for both cards', () => {
+    const start = admin.indexOf('const SAMPLE_ACTOR');
+    const body = admin.slice(start, admin.indexOf('/* Both history cards and the "Last backup" line'));
+    const sample = new Function(body + '; return sampleBackupLines();')();
+
+    test('samples are used in preview only; without a sign-in outside preview the cards say they could not load', () => {
+        assert.match(admin, /if \(PREVIEW\) \{\s*lines = sampleBackupLines\(\);/);
+        assert.match(admin, /\} else if \(!supabase\) \{\s*failed\(\);\s*return;/);
+        assert.equal(admin.split('sampleBackupLines()').length - 1, 2);      // the definition and the one call
+    });
+    test('they show every outcome the real cards can show', () => {
+        const have = (kind, result) => sample.some((s) => s.kind === kind && s.result === result);
+        for (const r of ['completed', 'failed', 'unfinished']) assert.ok(have('backup', r), r);
+        for (const r of ['complete', 'not usable']) assert.ok(have('check', r), r);
+    });
+    test('newest first, a bad file carries its reason and a failed backup its reason', () => {
+        for (let i = 1; i < sample.length; i++) assert.ok(sample[i - 1].at >= sample[i].at);
+        assert.match(sample.find((s) => s.result === 'not usable').reason, /checksum does not match/);
+        assert.match(sample.find((s) => s.result === 'failed').reason, /grades table/);
+    });
+    test('file names look like real ones, and the latest check is of the latest backup and comes after it', () => {
+        const done = sample.filter((s) => s.kind === 'backup' && s.result === 'completed');
+        for (const s of sample.filter((x) => x.fileName)) assert.match(s.fileName, /^curriculogic-backup-\d{4}-\d{2}-\d{2}-1030\.json$/);
+        const latestBackup = done[0];
+        const latestCheck = sample.find((s) => s.kind === 'check');
+        assert.ok(latestCheck.at > latestBackup.at);
+        assert.equal(latestCheck.fileName, latestBackup.fileName);
+        assert.equal(latestCheck.checksum, latestBackup.checksum);
+    });
+});

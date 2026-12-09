@@ -104,8 +104,12 @@ function matchProgram(programs, raw) {
     const list = programs ?? [];
     if (!typed) return { error: 'Missing programme code.' };
     const match = list.find(p => String(p.code).toLowerCase() === typed.toLowerCase());
+    // db/144: nothing new is added to a programme the Registrar's Office made inactive (a programme with no flag is active).
+    if (match && match.is_active === false) {
+        return { error: `${match.code} is inactive, so no new student can be added to its EDP list. The Registrar's Office can make it active again.` };
+    }
     if (match) return { program: match };
-    const codes = list.map(p => p.code).join(', ');
+    const codes = list.filter(p => p.is_active !== false).map(p => p.code).join(', ');
     return { error: `Unknown programme "${typed}".${codes ? ` Known programmes: ${codes}.` : ''}` };
 }
 

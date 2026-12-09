@@ -29,6 +29,7 @@ const TABLE_LABELS = {
     system_administrator: 'Administrator',
     prospectus: 'Prospectus',
     program: 'Programme',
+    college: 'College',
     subject: 'Subject',
     subject_offering: 'Section',
     request: 'Request',
@@ -54,6 +55,8 @@ const VERBS = {
     COPY: 'Copied',
     ACTIVATE: 'Activated',
     RETIRE: 'Retired',
+    DEACTIVATE: 'Made inactive',
+    REACTIVATE: 'Made active again',
 };
 
 const MAX_VALUE = 60;       // longest value shown before it is cut
@@ -337,6 +340,7 @@ const ACTION_GROUPS = [
     { value: 'PRINT', label: 'Forms printed', prefixes: ['PRINT'] },
     { value: 'UNLOCK', label: 'Force unlocks', prefixes: ['GRANT_PREREQUISITE', 'REVOKE_PREREQUISITE'] },
     { value: 'CURRICULUM', label: 'Curriculum steps', prefixes: ['ACTIVATE', 'RETIRE', 'RESTORE', 'PUBLISH', 'COPY'] },
+    { value: 'SWITCHED', label: 'Programmes and colleges made active or inactive', prefixes: ['DEACTIVATE', 'REACTIVATE'] },
 ];
 
 /* The role of whoever did it, as audit_log.actor_role stores it (older rows used the short forms). */
@@ -402,6 +406,16 @@ function entrySummary(row) {
     if (row?.action === 'BACKUP_FAILED') return `Backup failed: ${v.reason ?? 'no reason recorded'}`;
     if (row?.action === 'BACKUP_CHECKED') {
         return ['Backup file checked', v.result ?? '', v.file_name ?? ''].filter(Boolean).join(' · ');
+    }
+    // A programme or college made inactive, or active again (db/144): who and what is in the row, and the reason it was switched off.
+    if (row?.action === 'DEACTIVATE_PROGRAM' || row?.action === 'DEACTIVATE_COLLEGE') {
+        const what = row.action === 'DEACTIVATE_PROGRAM' ? (v.code ?? 'Programme') : (v.name ?? 'College');
+        const off = row.action === 'DEACTIVATE_COLLEGE' && v.programmes_switched_off != null ? `${Number(v.programmes_switched_off)} programme${Number(v.programmes_switched_off) === 1 ? '' : 's'} switched off` : '';
+        const kids = v.students != null ? `${Number(v.students)} student${Number(v.students) === 1 ? '' : 's'} stay` : '';
+        return [`${what} made inactive`, off, kids, v.reason ? `Reason: ${v.reason}` : ''].filter(Boolean).join(' · ');
+    }
+    if (row?.action === 'REACTIVATE_PROGRAM' || row?.action === 'REACTIVATE_COLLEGE') {
+        return `${row.action === 'REACTIVATE_PROGRAM' ? (v.code ?? 'Programme') : (v.name ?? 'College')} made active again`;
     }
     if (row?.action === 'MAINTENANCE_CLEANUP') {
         return `Nightly cleanup: ${Number(v.removed) || 0} item${Number(v.removed) === 1 ? '' : 's'} removed`;
