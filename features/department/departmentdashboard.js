@@ -265,6 +265,7 @@ const VIEWS = {
     subject:    'Subject',
     schedule:   'Schedule',
     offsem:     'Off-semester sections',
+    requests:   'Student requests',
     students:   'Students',
     student:    'Student detail',
     reports:    'Reports',
@@ -276,6 +277,8 @@ const shell = $('shell');
 
 function parseHash() {
     const [name, param] = window.location.hash.replace('#', '').split('/');
+    // the two kinds of request used to be two pages (#wishes, #overload): an old link opens the one page with that kind chosen
+    if (name === 'wishes' || name === 'overload') { REQ.mode = 'overload'; return { name: 'requests', param: null }; }
     return { name: name in VIEWS ? name : 'dashboard', param: param || null };
 }
 
@@ -294,6 +297,7 @@ function showView(name, param) {
     if (title) title.textContent = VIEWS[name];
 
     shell?.classList.remove('nav-open');
+    if (name === 'profile') PROFILE_EXTRA?.render();
 
     if (name === 'prospectus') loadProspectusList();
     if (name === 'curriculum') renderSubjects();
@@ -301,6 +305,7 @@ function showView(name, param) {
     if (name === 'dashboard') loadSectionDemand();
     if (name === 'schedule') initSchedule();
     if (name === 'offsem') initOffsemCard();
+    if (name === 'requests') initRequestsPage();
     if (name === 'students') openStudentList();
     if (name === 'student' && param) openStudent(param);
     if (name === 'reports') initReports();
@@ -2630,12 +2635,88 @@ function shortYear(y) {
 /* Off-semester sections (db/133, shared/js/schedule/offsem.js): a subject of another semester offered in the current term,
    for a student who failed it. For the programme being worked on; drawn again when the programme is switched. */
 let OFFSEM_FOR = null;
+let OFFSEM = null;                 // the panel's handle: reload() and preset({ versionId, subjectId })
+let OFFSEM_PRESET = null;          // a subject chosen from outside the panel (kept for links that preset the form)
+async function applyOffsemPreset() {
+    if (!OFFSEM_PRESET || !OFFSEM?.preset) return;
+    const p = OFFSEM_PRESET; OFFSEM_PRESET = null;
+    await OFFSEM.preset(p);
+}
 async function initOffsemCard() {
     const body = $('offsem-body');
     if (body && PREVIEW) body.innerHTML = '<p class="dim">Not shown in preview: sections come from the live schedule.</p>';
-    if (!body || !window.OffsemSections || PREVIEW || !supabase || !PROGRAM?.id || OFFSEM_FOR === PROGRAM.id) return;
+    if (!body || !window.OffsemSections || PREVIEW || !supabase || !PROGRAM?.id) return;
+    if (OFFSEM_FOR === PROGRAM.id) { await applyOffsemPreset(); return; }
     OFFSEM_FOR = PROGRAM.id;
-    await window.OffsemSections.mount(body, { supabase, programs: [{ id: PROGRAM.id, code: PROGRAM.code, name: PROGRAM.name }] });
+    OFFSEM = await window.OffsemSections.mount(body, { supabase, programs: [{ id: PROGRAM.id, code: PROGRAM.code, name: PROGRAM.name }] });
+    await applyOffsemPreset();
+}
+
+/* Student requests: ONE menu entry and page for everything students ask the Department for. Tabs at the top: Overload requests (db/147)
+   that wait for a decision, and History of everything already decided. The count in the menu is the waiting overload requests. */
+const REQ = { mode: 'overload', overload: 0 };
+function paintRequestCounts() {
+    const total = REQ.overload;
+    const nav = $('nav-requests');
+    if (nav) { nav.hidden = !total; nav.textContent = String(total); }
+    const b = $('req-count-overload');
+    if (b) { b.hidden = !REQ.overload; b.textContent = String(REQ.overload || ''); }
+    // the dashboard's "Needs attention" list shows the same count, so it follows it
+    if ($('attention-body') && typeof renderDashboardSummary === 'function') renderDashboardSummary();
+}
+async function showRequestMode(mode) {
+    REQ.mode = mode === 'history' ? 'history' : 'overload';
+    try { sessionStorage.setItem('curriculogic.dept.requests', REQ.mode); } catch (e) { /* private window: fine */ }
+    document.querySelectorAll('#requests-switch [data-req-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.reqMode === REQ.mode)));
+    const a = $('overload-body'), h = $('reqhistory-body');
+    if (a) a.hidden = REQ.mode !== 'overload';
+    if (h) h.hidden = REQ.mode !== 'history';
+    if (REQ.mode === 'overload') await initOverloadCard(); else await initHistoryCard();
+}
+async function initRequestsPage() {
+    if (!$('requests-switch')) return;
+    if (!window.__reqSwitchBound) {
+        window.__reqSwitchBound = true;
+        $('requests-switch').addEventListener('click', (e) => { const b = e.target.closest('[data-req-mode]'); if (b) showRequestMode(b.dataset.reqMode); });
+    }
+    // an old link (#wishes or #overload) opens the Overload tab in parseHash; otherwise the last tab used in this browser tab
+    let mode = REQ.mode;
+    if (!window.location.hash.match(/^#(wishes|overload)/)) { try { mode = sessionStorage.getItem('curriculogic.dept.requests') || mode; } catch (e) { /* fine */ } }
+    paintRequestCounts();
+    await showRequestMode(mode);
+    refreshOverloadBadge();
+}
+
+/* Overload requests (db/147, shared/js/schedule/overloadlist.js): students who asked for more units than the limit. */
+let OVERLOAD = null;
+let OVERLOAD_FOR = null;
+function setOverloadBadge(n) { REQ.overload = n || 0; paintRequestCounts(); }
+async function refreshOverloadBadge() {
+    if (PREVIEW) { setOverloadBadge(1); return; }
+    if (!supabase || !PROGRAM?.id) return;
+    const cfg = await supabase.from('system_config').select('current_academic_year, current_term').eq('id', 1).maybeSingle();
+    if (cfg.error || !cfg.data) return;
+    const { count, error } = await supabase.from('overload_request').select('id', { count: 'exact', head: true })
+        .eq('program_id', PROGRAM.id).eq('status', 'pending')
+        .eq('academic_year', cfg.data.current_academic_year).eq('term', cfg.data.current_term);
+    if (!error) setOverloadBadge(count ?? 0);        // before db/147 the table is not there: no badge, no error
+}
+async function initOverloadCard() {
+    const body = $('overload-body');
+    if (!body || !window.OverloadList) return;
+    if (OVERLOAD && OVERLOAD_FOR === (PROGRAM?.id ?? null)) { await OVERLOAD.reload(); return; }
+    OVERLOAD_FOR = PROGRAM?.id ?? null;
+    OVERLOAD = await window.OverloadList.mount(body, { supabase: PREVIEW ? null : supabase, program: PROGRAM, onChange: setOverloadBadge, onHistory: () => showRequestMode('history') });
+}
+/* History: everything already decided, both kinds, read-only. It is read again each time the tab opens, so a request just decided is there. */
+let HISTORY = null;
+let HISTORY_FOR = null;
+async function initHistoryCard() {
+    const body = $('reqhistory-body');
+    if (!body || !window.RequestHistory) return;
+    if (HISTORY && HISTORY_FOR === (PROGRAM?.id ?? null)) { await HISTORY.reload(); return; }
+    HISTORY_FOR = PROGRAM?.id ?? null;
+    HISTORY = await window.RequestHistory.mount(body, { supabase: PREVIEW ? null : supabase, program: PROGRAM });
 }
 
 async function initSchedule() {
@@ -6966,6 +7047,11 @@ function dashboardFindings() {
     const SD = window.SectionDemand;
     const items = [];
 
+    // What students are waiting on the Department for comes first: the item opens Student requests (#overload).
+    if (REQ.overload > 0) {
+        items.push({ kind: 'link', level: 'near', title: `${REQ.overload} overload request${REQ.overload === 1 ? '' : 's'} waiting`, detail: 'Students asked to take more units than the limit.', href: '#overload', label: 'Review' });
+    }
+
     if (DEMAND_LOADED && SD) {
         const groups = SD.groupBySection(SD.prepare(DEMAND_ROWS))
             .filter(g => g.level === 'full' || g.level === 'near');
@@ -6999,6 +7085,7 @@ function renderDashboardSummary() {
 
     const parts = [];
     if (sections.length) parts.push(`${sections.length} section${sections.length === 1 ? '' : 's'} need${sections.length === 1 ? 's' : ''} attention`);
+    if (REQ.overload > 0) parts.unshift(`${REQ.overload} student request${REQ.overload === 1 ? '' : 's'} waiting`);
     if (DEMAND_FAILED) parts.push('section demand could not be loaded');
     if (READY.offerings === 0) parts.push('the schedule is not published yet');
     if (INTEGRITY_COUNT > 0) parts.push(`${INTEGRITY_COUNT} curriculum issue${INTEGRITY_COUNT === 1 ? '' : 's'} to review`);
@@ -7019,7 +7106,7 @@ function renderDashboardSummary() {
     const shown = items.slice(0, 5);
     const more = items.length - shown.length;
     const html = shown.map((i, n) => `
-        <li class="attention-item level-${escapeHtml(i.level)}" style="--i:${n}">
+        <li class="attention-item level-${escapeHtml(i.level)}${i.href ? ' is-link' : ''}" style="--i:${n}"${i.href ? ` role="link" tabindex="0" data-attn-go="${escapeHtml(i.href)}"` : ''}>
             <i class="fa-solid ${i.level === 'full' ? 'fa-triangle-exclamation' : i.level === 'near' ? 'fa-circle-exclamation' : 'fa-circle-info'}" aria-hidden="true"></i>
             <div class="grow"><strong>${escapeHtml(i.title)}</strong> <span class="dim">${escapeHtml(i.detail)}</span></div>
             ${i.kind === 'section'
@@ -7030,7 +7117,10 @@ function renderDashboardSummary() {
     if (body.dataset.sig === html) return;
     body.dataset.sig = html;
     body.innerHTML = html;
-    body.querySelectorAll('[data-attn-go]').forEach(btn => btn.addEventListener('click', () => { window.location.hash = btn.dataset.attnGo; }));
+    body.querySelectorAll('[data-attn-go]').forEach(el => {
+        el.addEventListener('click', () => { window.location.hash = el.dataset.attnGo; });
+        if (el.tagName === 'LI') el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.location.hash = el.dataset.attnGo; } });
+    });
     body.querySelectorAll('[data-attn-open]').forEach(btn => btn.addEventListener('click', () => {
         DEMAND_PICKED = btn.dataset.attnOpen;
         DEMAND_SHOW_ALL = true;
@@ -7173,6 +7263,25 @@ async function startOnboarding() {
 
 /* boot */
 
+/* The richer Profile tab: tasks, programmes, security, preferences, help (shared/js/app/staffprofile.js). It is drawn each time
+   the Profile tab opens, from what this page already knows. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'department', host: $('prof-extra'),
+        getUser: () => PROFILE_USER,
+        getProgrammes: () => { const list = PROGRAM_LIST.map(p => ({ code: p.code, name: p.name, college: p.college })).filter(p => p.code); return list.length || !PREVIEW ? list : [{ code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' }]; },
+        tour: () => ONBOARDING?.start(),
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
 (async function init() {
 
     if (previewRequested()) {
@@ -7181,6 +7290,7 @@ async function startOnboarding() {
         STAFF_ID = PREVIEW_STAFF.id;
         document.body.classList.add('is-preview');
         renderProfile(STAFF, PREVIEW_STAFF.email);
+        startProfileExtras(null);
         renderNotice(STAFF);
         await loadReadiness();
         await loadCurriculum();
@@ -7233,6 +7343,7 @@ async function startOnboarding() {
     STAFF_ID = staff?.id ?? null;
 
     renderProfile(staff, session.user.email);
+    startProfileExtras(session.user);
     fillProfileForm(staff);
     renderNotice(staff);
     window.CurriculogicForcePassword?.run(supabase, 'department');
@@ -7250,6 +7361,7 @@ async function startOnboarding() {
     await loadCurriculum();
     route();
     await startOnboarding();
+    refreshOverloadBadge();
 })();
 
 })();

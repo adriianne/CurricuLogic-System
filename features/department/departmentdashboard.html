@@ -58,6 +58,10 @@
             <a href="#offsem" data-view="offsem">
                 <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Off-sem sections
             </a>
+            <a href="#requests" data-view="requests">
+                <i class="fa-solid fa-inbox" aria-hidden="true"></i> Student requests
+                <span class="nav-count" id="nav-requests" hidden aria-live="polite">0</span>
+            </a>
             <a href="#students" data-view="students">
                 <i class="fa-solid fa-users" aria-hidden="true"></i> Students
             </a>
@@ -865,6 +869,20 @@
                 </section>
             </section>
 
+            <!-- Student requests: one page for everything students ask the Department for. A switch at the top chooses the kind. -->
+            <section class="view view-wide" id="view-requests" hidden>
+                <div class="page-head">
+                    <h1 class="page-title">Student requests</h1>
+                    <p class="page-sub">What students ask the Department for.</p>
+                </div>
+                <div class="req-tabs" id="requests-switch" role="tablist" aria-label="Kind of request">
+                    <button type="button" class="req-tab" role="tab" data-req-mode="overload" aria-selected="true"><i class="fa-solid fa-weight-hanging" aria-hidden="true"></i><span>Overload requests</span><b class="req-badge" id="req-count-overload" hidden></b></button>
+                    <button type="button" class="req-tab" role="tab" data-req-mode="history" aria-selected="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>History</span></button>
+                </div>
+                <div id="overload-body"><p class="dim">Loading.</p></div>
+                <div id="reqhistory-body" hidden><p class="dim">Loading.</p></div>
+            </section>
+
             <section class="view view-wide" id="view-students" hidden>
 
                 <div class="page-head">
@@ -1083,6 +1101,7 @@
 
     </div>
 
+<div class="sp-host" id="prof-extra"></div>
 </section>
 
         </div>
@@ -1237,9 +1256,12 @@
 <script src="../../shared/js/app/forcepasswordchange.js"></script>
 <script src="../../shared/js/app/motion.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/staffprofile.js"></script>
 <script src="../../shared/js/enrolment/requestref.js"></script>
 <script src="../../shared/js/schedule/offeringcount.js"></script>
 <script src="../../shared/js/schedule/offsem.js"></script>
+<script src="../../shared/js/schedule/overloadlist.js"></script>
+<script src="../../shared/js/schedule/requesthistory.js"></script>
 <script src="../../shared/js/app/onboarding.js"></script>
 <script src="departmentdashboard.js"></script>
 </body>
