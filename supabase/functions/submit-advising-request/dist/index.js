@@ -124,6 +124,35 @@ var require_core = __commonJS({
         return { ...base, valid: true, reason: null };
       });
     }
+    function planUnits({ selectedUnits, available, extra }) {
+      const room = Math.max(0, Number(available) || 0);
+      const over = Math.max(0, (Number(selectedUnits) || 0) - room);
+      const allowed = Math.max(0, Math.floor(Number(extra) || 0));
+      const s = (n) => n === 1 ? "" : "s";
+      if (over === 0) return { ok: true, over: 0 };
+      if (allowed === 0) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}. Ask the Dean for an overload first (Request overload in Build your plan).` };
+      }
+      if (over > allowed) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}, but the Dean approved ${allowed} extra. Remove ${over - allowed} unit${s(over - allowed)} or ask the Dean for more.` };
+      }
+      return { ok: true, over };
+    }
+    function unitCheck(deps, input) {
+      const { engine: engine2 } = deps;
+      const { student, records, subjects, rules, term, selections } = input;
+      const offerings = input.offerings.filter((o) => o.is_open !== false);
+      const result = engine2.assess(
+        { id: student.id, year_level: student.year_level },
+        records,
+        { subjects, rules, offerings },
+        { ...engine2.curriculumLimits(subjects), unlocked: input.unlocked ?? [], term, respectOfferings: offerings.length > 0 }
+      );
+      const byId = new Map(subjects.map((s) => [s.id, s]));
+      const picked = [...new Set(selections.map((sel) => sel.subjectId))];
+      const selectedUnits = picked.reduce((t, id) => t + (Number(byId.get(id)?.units) || 0), 0);
+      return { ...planUnits({ selectedUnits, available: result.availableUnits, extra: input.extraUnits }), selectedUnits, available: result.availableUnits };
+    }
     function describeSubmitError(message) {
       const m = String(message ?? "");
       let hit;
@@ -143,7 +172,7 @@ var require_core = __commonJS({
       if (/NO_ITEMS/.test(m)) return { status: 400, error: "Select at least one subject." };
       return null;
     }
-    module.exports = { lockedSubjectIds, evaluateSelections, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
+    module.exports = { lockedSubjectIds, evaluateSelections, planUnits, unitCheck, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
   }
 });
 
@@ -372,6 +401,11 @@ var require_engine = __commonJS({
           maxUnitsGraduating: heaviest,
           targetUnits: placed.reduce((t, s) => t + (Number(s.units) || 0), 0)
         };
+      }
+      function withExtraUnits(limits, extra) {
+        const n = Math.max(0, Math.floor(Number(extra) || 0));
+        if (!n || !limits || !limits.maxUnits) return limits;
+        return { ...limits, maxUnits: limits.maxUnits + n, maxUnitsGraduating: (limits.maxUnitsGraduating ?? limits.maxUnits) + n };
       }
       function assess(student, records, knowledgeBase, options = {}) {
         const kept = new Set(records.filter((r) => r.status === PASSED || r.status === ENROLLED).map((r) => r.subject_id));
@@ -691,6 +725,7 @@ var require_engine = __commonJS({
       return {
         assess,
         curriculumLimits,
+        withExtraUnits,
         buildFacts,
         evaluateSubject,
         chainForward,
@@ -837,7 +872,7 @@ serve(async (req) => {
     const idSet = new Set(subjectIds);
     const offerings = (offeringsRes.data ?? []).filter((o) => idSet.has(o.subject_id));
     const { data: unlockRows } = await db.from("prerequisite_override").select("subject_id").eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
-    const evaluated = import_core.default.evaluateSelections({ engine: import_engine.default }, {
+    const evalInput = {
       unlocked: (unlockRows ?? []).map((r) => r.subject_id),
       student,
       records: recordsRes.data ?? [],
@@ -846,7 +881,8 @@ serve(async (req) => {
       offerings,
       term,
       selections
-    });
+    };
+    const evaluated = import_core.default.evaluateSelections({ engine: import_engine.default }, evalInput);
     const flaggedCount = evaluated.filter((e) => !e.valid).length;
     const noSection = evaluated.filter((e) => e.noSection);
     if (noSection.length > 0) {
@@ -864,7 +900,11 @@ serve(async (req) => {
         error: `Not available this semester: ${codes.join(", ")}. Refresh Build Your Plan and choose again.`
       });
     }
-    if (dryRun) return json(200, { requestId: null, items: evaluated, flaggedCount, dryRun: true });
+    const { data: overloadRow } = await db.from("overload_request").select("id, approved_units").eq("student_id", student.id).eq("academic_year", year).eq("term", term).eq("status", "approved").maybeSingle();
+    const units = import_core.default.unitCheck({ engine: import_engine.default }, { ...evalInput, extraUnits: overloadRow?.approved_units ?? 0 });
+    if (!units.ok) return json(422, { error: units.error, reason: "over_unit_limit", overBy: units.over });
+    const overloadUnits = units.over;
+    if (dryRun) return json(200, { requestId: null, items: evaluated, flaggedCount, overloadUnits, dryRun: true });
     const limit = import_core.default.submissionLimit(requestsRes.data ?? []);
     if (!limit.ok) return json(429, { error: limit.error });
     const { data: requestId, error: submitError } = await db.rpc("submit_advising_request", {
@@ -884,7 +924,11 @@ serve(async (req) => {
       console.error("submit_advising_request failed:", submitError.message);
       return json(500, { error: "Could not create the request." });
     }
-    return json(200, { requestId, items: evaluated, flaggedCount });
+    if (overloadUnits > 0 && overloadRow?.id) {
+      const { error: labelError } = await db.rpc("label_overload_request", { p_request_id: requestId, p_units: overloadUnits });
+      if (labelError) console.error("could not label the overload plan:", labelError.message);
+    }
+    return json(200, { requestId, items: evaluated, flaggedCount, overloadUnits });
   } catch (err) {
     console.error("Unexpected error in submit-advising-request:", err);
     return json(500, { error: "Something went wrong submitting your request." });

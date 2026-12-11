@@ -89,7 +89,7 @@ function approvedPlanOut(deps, input, offerings) {
 
 /* deps:  { engine, preferences, explain, SC, edp? }   edp = shared/js/enrolment/edpresult.js
    input: { student, program, records, subjects, rules, offerings, term, year, prefs,
-            inRequestIds?, reportedFullOfferingIds? }
+            inRequestIds?, reportedFullOfferingIds?, extraUnits? }   extraUnits: the units the Dean approved as an overload this term (db/147)
    reportedFullOfferingIds: offering ids of the plan items THIS student reported as full at the EDP office;
    those sections are not offered to them again (it never changes what anyone else sees). */
 function assessStudent(deps, input) {
@@ -106,7 +106,7 @@ function assessStudent(deps, input) {
         records,
         { subjects, rules, offerings },
         {
-            ...engine.curriculumLimits(subjects),
+            ...engine.withExtraUnits(engine.curriculumLimits(subjects), input.extraUnits),     // an approved overload (db/147)
             unlocked: input.unlocked ?? [],
             term,
             respectOfferings: offerings.length > 0,
@@ -213,6 +213,7 @@ function assessStudent(deps, input) {
             availableUnits: plan.availableUnits,
             enrolledUnits: plan.enrolledUnits,
             graduating: plan.graduating,
+            overloadUnits: Math.max(0, Math.floor(Number(input.extraUnits) || 0)),
         },
         recommended,
         alsoOpen,

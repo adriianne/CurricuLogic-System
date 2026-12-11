@@ -106,7 +106,8 @@ var require_core = __commonJS({
         records,
         { subjects, rules, offerings },
         {
-          ...engine2.curriculumLimits(subjects),
+          ...engine2.withExtraUnits(engine2.curriculumLimits(subjects), input.extraUnits),
+          // an approved overload (db/147)
           unlocked: input.unlocked ?? [],
           term,
           respectOfferings: offerings.length > 0
@@ -198,7 +199,8 @@ var require_core = __commonJS({
           maxUnits: plan.maxUnits,
           availableUnits: plan.availableUnits,
           enrolledUnits: plan.enrolledUnits,
-          graduating: plan.graduating
+          graduating: plan.graduating,
+          overloadUnits: Math.max(0, Math.floor(Number(input.extraUnits) || 0))
         },
         recommended,
         alsoOpen,
@@ -320,6 +322,35 @@ var require_core2 = __commonJS({
         return { ...base, valid: true, reason: null };
       });
     }
+    function planUnits({ selectedUnits, available, extra }) {
+      const room = Math.max(0, Number(available) || 0);
+      const over = Math.max(0, (Number(selectedUnits) || 0) - room);
+      const allowed = Math.max(0, Math.floor(Number(extra) || 0));
+      const s = (n) => n === 1 ? "" : "s";
+      if (over === 0) return { ok: true, over: 0 };
+      if (allowed === 0) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}. Ask the Dean for an overload first (Request overload in Build your plan).` };
+      }
+      if (over > allowed) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}, but the Dean approved ${allowed} extra. Remove ${over - allowed} unit${s(over - allowed)} or ask the Dean for more.` };
+      }
+      return { ok: true, over };
+    }
+    function unitCheck(deps, input) {
+      const { engine: engine2 } = deps;
+      const { student, records, subjects, rules, term, selections } = input;
+      const offerings = input.offerings.filter((o) => o.is_open !== false);
+      const result = engine2.assess(
+        { id: student.id, year_level: student.year_level },
+        records,
+        { subjects, rules, offerings },
+        { ...engine2.curriculumLimits(subjects), unlocked: input.unlocked ?? [], term, respectOfferings: offerings.length > 0 }
+      );
+      const byId = new Map(subjects.map((s) => [s.id, s]));
+      const picked = [...new Set(selections.map((sel) => sel.subjectId))];
+      const selectedUnits = picked.reduce((t, id) => t + (Number(byId.get(id)?.units) || 0), 0);
+      return { ...planUnits({ selectedUnits, available: result.availableUnits, extra: input.extraUnits }), selectedUnits, available: result.availableUnits };
+    }
     function describeSubmitError(message) {
       const m = String(message ?? "");
       let hit;
@@ -339,7 +370,7 @@ var require_core2 = __commonJS({
       if (/NO_ITEMS/.test(m)) return { status: 400, error: "Select at least one subject." };
       return null;
     }
-    module.exports = { lockedSubjectIds, evaluateSelections, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
+    module.exports = { lockedSubjectIds, evaluateSelections, planUnits, unitCheck, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
   }
 });
 
@@ -568,6 +599,11 @@ var require_engine = __commonJS({
           maxUnitsGraduating: heaviest,
           targetUnits: placed.reduce((t, s) => t + (Number(s.units) || 0), 0)
         };
+      }
+      function withExtraUnits(limits, extra) {
+        const n = Math.max(0, Math.floor(Number(extra) || 0));
+        if (!n || !limits || !limits.maxUnits) return limits;
+        return { ...limits, maxUnits: limits.maxUnits + n, maxUnitsGraduating: (limits.maxUnitsGraduating ?? limits.maxUnits) + n };
       }
       function assess(student, records, knowledgeBase, options = {}) {
         const kept = new Set(records.filter((r) => r.status === PASSED || r.status === ENROLLED).map((r) => r.subject_id));
@@ -887,6 +923,7 @@ var require_engine = __commonJS({
       return {
         assess,
         curriculumLimits,
+        withExtraUnits,
         buildFacts,
         evaluateSubject,
         chainForward,
@@ -1907,6 +1944,8 @@ serve(async (req) => {
     const prefs = !prefRow ? null : { timeOfDay: prefRow.time_of_day, load: prefRow.load, compact: prefRow.compact === true };
     const { data: unlockRows } = await db.from("prerequisite_override").select("subject_id").eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
     const unlocked = (unlockRows ?? []).map((r) => r.subject_id);
+    const { data: overloadRow } = await db.from("overload_request").select("approved_units").eq("student_id", student.id).eq("academic_year", year).eq("term", term).eq("status", "approved").maybeSingle();
+    const extraUnits = overloadRow?.approved_units ?? 0;
     const out = import_core.default.assessStudent(
       { engine: import_engine.default, preferences: import_preferences.default, explain: import_eligibility_explanation.default, SC: import_scheduleconflicts.default, edp: import_edpresult.default },
       {
@@ -1920,6 +1959,7 @@ serve(async (req) => {
         year,
         prefs,
         unlocked,
+        extraUnits,
         approvedRequests: approvedRes.error ? [] : approvedRes.data ?? [],
         reportedFullOfferingIds: reportedRes.error ? [] : (reportedRes.data ?? []).map((x) => x.offering_id),
         inRequestIds: requestsRes.error ? [] : [...import_core2.default.lockedSubjectIds(requestsRes.data ?? [])]

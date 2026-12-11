@@ -204,6 +204,12 @@ serve(async (req) => {
       .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
     const unlocked = (unlockRows ?? []).map((r: { subject_id: number }) => r.subject_id);
 
+    // An approved unit overload for this term (db/147) raises the limit. Optional: an unreadable table adds nothing.
+    const { data: overloadRow } = await db.from("overload_request")
+      .select("approved_units")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).eq("status", "approved").maybeSingle();
+    const extraUnits = overloadRow?.approved_units ?? 0;
+
     const out = core.assessStudent(
       { engine, preferences, explain, SC, edp },
       {
@@ -211,7 +217,7 @@ serve(async (req) => {
         records: recordsRes.data ?? [],
         subjects: subjects ?? [],
         rules: rulesRes.data ?? [],
-        offerings, term, year, prefs, unlocked,
+        offerings, term, year, prefs, unlocked, extraUnits,
         approvedRequests: approvedRes.error ? [] : (approvedRes.data ?? []),
         reportedFullOfferingIds: reportedRes.error
           ? []

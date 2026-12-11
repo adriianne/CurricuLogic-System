@@ -143,6 +143,42 @@ function evaluateSelections(deps, input) {
     });
 }
 
+/* The unit check of a submission (db/147). The limit comes from the curriculum (nothing is typed in); a plan that needs more units than
+   the student has room for is allowed only when the Dean approved that many extra units this term.
+   available: the room the engine finds with the plain limit (limit minus the units already being taken); extra: the approved units. */
+function planUnits({ selectedUnits, available, extra }) {
+    const room = Math.max(0, Number(available) || 0);
+    const over = Math.max(0, (Number(selectedUnits) || 0) - room);
+    const allowed = Math.max(0, Math.floor(Number(extra) || 0));
+    const s = (n) => (n === 1 ? '' : 's');
+    if (over === 0) return { ok: true, over: 0 };
+    if (allowed === 0) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}. Ask the Dean for an overload first (Request overload in Build your plan).` };
+    }
+    if (over > allowed) {
+        return { ok: false, over, error: `These subjects are ${over} unit${s(over)} over your limit of ${room}, but the Dean approved ${allowed} extra. Remove ${over - allowed} unit${s(over - allowed)} or ask the Dean for more.` };
+    }
+    return { ok: true, over };
+}
+
+/* deps: { engine }; input: as evaluateSelections, plus extraUnits. The room is measured WITHOUT the extra units, so the label can say how
+   many of them the plan really uses. */
+function unitCheck(deps, input) {
+    const { engine } = deps;
+    const { student, records, subjects, rules, term, selections } = input;
+    const offerings = input.offerings.filter(o => o.is_open !== false);
+    const result = engine.assess(
+        { id: student.id, year_level: student.year_level },
+        records,
+        { subjects, rules, offerings },
+        { ...engine.curriculumLimits(subjects), unlocked: input.unlocked ?? [], term, respectOfferings: offerings.length > 0 },
+    );
+    const byId = new Map(subjects.map(s => [s.id, s]));
+    const picked = [...new Set(selections.map(sel => sel.subjectId))];
+    const selectedUnits = picked.reduce((t, id) => t + (Number(byId.get(id)?.units) || 0), 0);
+    return { ...planUnits({ selectedUnits, available: result.availableUnits, extra: input.extraUnits }), selectedUnits, available: result.availableUnits };
+}
+
 /* What the database function submit_advising_request (db/128) answers when it refuses, turned into the HTTP status and
    the sentence the student reads. The function re-checks inside a lock, so these are the cases where two submissions
    raced: the same sentences the early checks above give.
@@ -169,4 +205,4 @@ function describeSubmitError(message) {
     return null;
 }
 
-module.exports = { lockedSubjectIds, evaluateSelections, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };
+module.exports = { lockedSubjectIds, evaluateSelections, planUnits, unitCheck, submissionLimit, describeSubmitError, MAX_PER_DAY, MIN_GAP_SECONDS };

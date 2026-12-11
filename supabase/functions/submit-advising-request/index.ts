@@ -165,14 +165,15 @@ serve(async (req) => {
       .select("subject_id")
       .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
 
-    const evaluated = core.evaluateSelections({ engine }, {
+    const evalInput = {
       unlocked: (unlockRows ?? []).map((r: { subject_id: number }) => r.subject_id),
       student,
       records: recordsRes.data ?? [],
       subjects: subjects ?? [],
       rules: rulesRes.data ?? [],
       offerings, term, selections,
-    });
+    };
+    const evaluated = core.evaluateSelections({ engine }, evalInput);
     const flaggedCount = evaluated.filter((e: { valid: boolean }) => !e.valid).length;
 
     // A subject that cannot be enrolled in this semester is refused outright
@@ -196,7 +197,17 @@ serve(async (req) => {
       });
     }
 
-    if (dryRun) return json(200, { requestId: null, items: evaluated, flaggedCount, dryRun: true });
+    // The unit limit (db/147). It comes from the curriculum. A plan that needs more units than the student has room for is allowed
+    // only when the Dean approved that many extra units this term; the plan then carries the label "Approved overload plan".
+    // Optional read: an unreadable table approves nothing.
+    const { data: overloadRow } = await db.from("overload_request")
+      .select("id, approved_units")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).eq("status", "approved").maybeSingle();
+    const units = core.unitCheck({ engine }, { ...evalInput, extraUnits: overloadRow?.approved_units ?? 0 });
+    if (!units.ok) return json(422, { error: units.error, reason: "over_unit_limit", overBy: units.over });
+    const overloadUnits = units.over;
+
+    if (dryRun) return json(200, { requestId: null, items: evaluated, flaggedCount, overloadUnits, dryRun: true });
 
     // Real submissions only: a student cannot flood their adviser with requests.
     const limit = core.submissionLimit(requestsRes.data ?? []);
@@ -222,7 +233,15 @@ serve(async (req) => {
       return json(500, { error: "Could not create the request." });
     }
 
-    return json(200, { requestId, items: evaluated, flaggedCount });
+    // The plan uses the extra units: say so on the request, so the adviser and the Registrar see "Approved overload plan".
+    // This runs with the student's own permissions and a student cannot update a request, so it goes through a database function
+    // (db/148) that checks the plan is theirs and that the Dean approved that many units.
+    if (overloadUnits > 0 && overloadRow?.id) {
+      const { error: labelError } = await db.rpc("label_overload_request", { p_request_id: requestId, p_units: overloadUnits });
+      if (labelError) console.error("could not label the overload plan:", labelError.message);
+    }
+
+    return json(200, { requestId, items: evaluated, flaggedCount, overloadUnits });
   } catch (err) {
     console.error("Unexpected error in submit-advising-request:", err);
     return json(500, { error: "Something went wrong submitting your request." });

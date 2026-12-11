@@ -49,9 +49,10 @@ describe('nothing reads a typed limit any more', () => {
         test(f, () => assert.doesNotMatch(read(f), /max_units|target_units|limitsOf/));
     }
     test('both server functions and the student page take the limit from the curriculum', () => {
-        assert.match(read('supabase/functions/assess-student/core.js'), /\.\.\.engine\.curriculumLimits\(subjects\)/);
+        // the limit is still the curriculum's; an approved overload (db/147) is added on top of it, and nothing else
+        assert.match(read('supabase/functions/assess-student/core.js'), /\.\.\.engine\.withExtraUnits\(engine\.curriculumLimits\(subjects\), input\.extraUnits\)/);
         assert.match(read('supabase/functions/submit-advising-request/core.js'), /\.\.\.engine\.curriculumLimits\(subjects\)/);
-        assert.match(read('features/student/studentdashboard.js'), /\.\.\.CurricuLogicEngine\.curriculumLimits\(kb\.subjects\)/);
+        assert.match(read('features/student/studentdashboard.js'), /\.\.\.CurricuLogicEngine\.withExtraUnits\(CurricuLogicEngine\.curriculumLimits\(kb\.subjects\), OVERLOAD_EXTRA\)/);
     });
 });
 
