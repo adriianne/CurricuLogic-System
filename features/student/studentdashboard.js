@@ -63,8 +63,13 @@ const MAX_UNITS    = 24;   // only while no curriculum is loaded
 
 /* The unit limit comes from the student's curriculum: its heaviest regular semester. */
 function unitLimits() {
-    return { maxUnits: CurricuLogicEngine.curriculumLimits(KB?.subjects).maxUnits ?? MAX_UNITS };
+    return { maxUnits: (CurricuLogicEngine.curriculumLimits(KB?.subjects).maxUnits ?? MAX_UNITS) + OVERLOAD_EXTRA };
 }
+
+/* Unit overload (db/147, shared/js/enrolment/overload.js). The extra units the Dean approved for this student this term: they raise the
+   limit for the plan page, and the server checks (submit-advising-request, assess-student) read the same approval. */
+let OVERLOAD_EXTRA = 0;
+let OVERLOAD_UI = null;
 
 /* Reads the live term/year once, at boot, before loadKB() or
    submitAdvisingRequest() ever consult CURRENT_TERM/CURRENT_YEAR.
@@ -159,7 +164,7 @@ function showView(name) {
     if (name === 'prospectus')  loadProspectus();
     if (name === 'record')      loadRecords();
     if (name === 'ask-ai')      initChatIfNeeded();
-    if (name === 'plan')        loadRequestPicker();
+    if (name === 'plan')        { initOverloadCard(); loadRequestPicker(); }
     if (name === 'myrequests')  loadRequestHistory();
     if (name === 'profile')     renderProfileExtras();
 }
@@ -377,7 +382,7 @@ async function renderProfileExtras() {
             CURRICULUM_LABEL = `${programCode(STUDENT)} prospectus, AY 2023–2024`;
         }
     }
-    setText('d-curriculum', CURRICULUM_LABEL);
+    PROFILE_EXTRA?.render();       // the curriculum is known now: draw the "Your programme" card
 }
 
 function renderProfileProgress() {
@@ -689,7 +694,7 @@ async function runAssessment(student) {
         { id: STUDENT_ROW_ID, year_level: student.year_level },
         RECORDS,
         kb,
-        { ...CurricuLogicEngine.curriculumLimits(kb.subjects), term: CURRENT_TERM, respectOfferings: kb.offerings.length > 0,
+        { ...CurricuLogicEngine.withExtraUnits(CurricuLogicEngine.curriculumLimits(kb.subjects), OVERLOAD_EXTRA), term: CURRENT_TERM, respectOfferings: kb.offerings.length > 0,
           unlocked: unlocks.map(u => u.subject_id) },
     );
 }
@@ -2170,10 +2175,10 @@ async function fetchMyRequests() {
         return MY_REQUESTS;
     }
 
-    const select = (itemColumns) => supabase
+    const select = (itemColumns, headColumns = '') => supabase
         .from('request')
         .select(`
-            id, status, registrar_status, registrar_notes,
+            id, status, registrar_status, registrar_notes, ${headColumns}
             requested_term, requested_year, created_at, updated_at,
             request_item(id, subject_id, status, remarks, offering_id, ${itemColumns}subject:subject_id(code, title, units))
         `)
@@ -2181,7 +2186,9 @@ async function fetchMyRequests() {
         .order('created_at', { ascending: false });
 
     // The EDP result columns come from db/077. Until it is applied, ask without them rather than lose the page.
-    let { data, error } = await select('edp_result, edp_reason, ');
+    // overload_units comes from db/147; before it is applied the page asks without it.
+    let { data, error } = await select('edp_result, edp_reason, ', 'overload_units, ');
+    if (error && /overload_/.test(error.message)) ({ data, error } = await select('edp_result, edp_reason, '));
     if (error && /edp_/.test(error.message)) ({ data, error } = await select(''));
 
     if (error) {
@@ -2192,6 +2199,40 @@ async function fetchMyRequests() {
 
     MY_REQUESTS = data ?? [];
     return MY_REQUESTS;
+}
+
+/* The card on Build your plan: ask the Dean for more units than the limit (db/147). When the approval arrives or changes, the
+   assessment runs again with the new limit. */
+/* What the card's unit bar shows: the base limit (without the approved extra), the extra, the units being taken now, and the units picked. */
+function overloadLoad() {
+    const base = Math.max(0, unitLimits().maxUnits - OVERLOAD_EXTRA);
+    let selected = 0;
+    try {
+        selected = pickerCandidates().filter(e => SELECTED_SUBJECT_IDS.has(e.subject.id)).reduce((sum, e) => sum + (Number(e.subject.units) || 0), 0);
+    } catch { selected = 0; }
+    return { limit: base, extra: OVERLOAD_EXTRA, taking: Number(RESULT?.enrolledUnits) || 0, selected };
+}
+async function loadOverloadExtra() {
+    if (PREVIEW || !supabase) return;
+    OVERLOAD_EXTRA = await window.Overload?.approvedExtra(supabase, CURRENT_YEAR, CURRENT_TERM) ?? 0;
+}
+async function initOverloadCard() {
+    const box = $('overload-card');
+    if (!box || !window.Overload) return;
+    if (OVERLOAD_UI) { await OVERLOAD_UI.reload(); return; }
+    OVERLOAD_UI = await window.Overload.mountStudent(box, {
+        supabase: PREVIEW ? null : supabase, year: CURRENT_YEAR, term: CURRENT_TERM,
+        getCandidates: () => (RESULT?.eligible ?? []).map(e => ({ id: e.subject.id, code: e.subject.code, title: e.subject.title, units: Number(e.subject.units) || 0, inPlan: SELECTED_SUBJECT_IDS.has(e.subject.id) })),
+        getLoad: overloadLoad,
+        onChange: async (extra) => {
+            if (extra === OVERLOAD_EXTRA) return;
+            OVERLOAD_EXTRA = extra;
+            RESULT = await runAssessment(STUDENT);
+            renderStats();
+            renderEligibility(STUDENT);
+            if (currentView() === 'plan') loadRequestPicker();
+        },
+    });
 }
 
 /* The actual root-cause fix. The old picker only asked the engine "is
@@ -2644,6 +2685,7 @@ function updateRequestCount() {
     // net of units already being carried.
     const cap = RESULT?.availableUnits ?? unitLimits().maxUnits;
     const overCap = units > cap;
+    OVERLOAD_UI?.setLoad();            // the unit bar in the Unit overload card follows the picked subjects
 
     if (label) {
         label.textContent = count
@@ -3450,7 +3492,7 @@ async function loadRequestHistory() {
                     <strong>${escapeHtml(requestTitle(r))}</strong>
                     <span class="dim">${escapeHtml(meta)}</span>
                 </span>
-                <span class="pill ${REQ_PILL[faculty.chip] ?? 'info'}">${escapeHtml(faculty.label)}</span>
+                <span class="pill ${REQ_PILL[faculty.chip] ?? 'info'}">${escapeHtml(faculty.label)}</span>${window.Overload?.pill(r) ?? ''}
             </summary>
             <div class="req-card-body">
                 <ol class="req-steps" aria-label="Progress of this request">${steps}</ol>
@@ -3732,6 +3774,33 @@ async function startOnboarding() {
 }
 
 
+/* The richer Profile tab: tasks, your programme, security, preferences, help (shared/js/app/staffprofile.js). It is drawn each
+   time the Profile tab opens, from what this page already knows. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'student', host: $('prof-extra'),
+        getUser: () => PROFILE_USER,
+        getStudentProgramme: () => {
+            const name = programName(STUDENT);
+            return {
+                name: name === '—' ? '' : name,
+                college: window.CurriculogicPrograms?.collegeOf(STUDENT?.program_id, PREVIEW ? 'College of Computer Studies' : '') ?? '',
+                curriculum: CURRICULUM_LABEL && CURRICULUM_LABEL !== '—' ? CURRICULUM_LABEL : '',
+                year: ordinal(STUDENT?.year_level) || '',
+            };
+        },
+        tour: () => ONBOARDING?.start(),
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
 (async function init() {
 
     // Load the real current term/year before anything below reads
@@ -3748,6 +3817,7 @@ async function startOnboarding() {
         document.body.classList.add('is-preview');
 
         render(mock, PREVIEW_EMAIL);
+        startProfileExtras(null);
 
         // The old preview branch stopped here: it drew the profile chrome
         // and returned, so RECORDS stayed [] and RESULT stayed null for
@@ -3803,6 +3873,7 @@ async function startOnboarding() {
     // student's own degree, whatever it is.
     await window.CurriculogicPrograms?.load(supabase);
     render(student, session.user.email);
+    startProfileExtras(session.user);
     window.CurriculogicForcePassword?.run(supabase, 'student');
 
         // Resolve the active prospectus once. Used as a fallback for any
@@ -3829,6 +3900,7 @@ async function startOnboarding() {
     // tiles and the assessment both derive from it.
     await loadRecords();
 
+    await loadOverloadExtra();         // the approved extra units raise the limit from the very first assessment
     RESULT = await runAssessment(student);
     await loadPreferences();
 

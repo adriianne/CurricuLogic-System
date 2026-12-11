@@ -341,6 +341,9 @@
                         </div>
                     </section>
 
+                    <!-- Unit overload (db/147): ask the Dean for more units than the limit. At the bottom of the page: most students never need it. -->
+                    <div id="overload-card"></div>
+
                 </section>
 
                 <!-- My requests -->
@@ -494,21 +497,9 @@
                                         <dt>Email</dt>
                                         <dd class="mono" id="d-email"><span class="skeleton"></span></dd>
                                     </div>
-                                    <div class="detail">
-                                        <dt>Programme</dt>
-                                        <dd id="d-program"><span class="skeleton"></span></dd>
-                                    </div>
-                                    <div class="detail">
-                                        <dt>Year level</dt>
-                                        <dd id="d-year"><span class="skeleton"></span></dd>
-                                    </div>
-                                    <div class="detail">
-                                        <dt>Curriculum</dt>
-                                        <dd id="d-curriculum"><span class="skeleton"></span></dd>
-                                    </div>
                                 </dl>
                                 <p class="prof-note">
-                                    Name, student ID, programme and year level are held in
+                                    Name, student ID and email are held in
                                     university records and cannot be edited here. To correct
                                     any of them, contact the Office of the Registrar.
                                 </p>
@@ -541,7 +532,8 @@
                         </section>
                     </div>
 
-                </section>
+                <div class="sp-host" id="prof-extra"></div>
+</section>
 
             </div>
 
@@ -574,6 +566,7 @@
     <script src="../../cura/chatlist.js"></script>
     <script src="../../shared/engine/engine.js"></script>
     <script src="../../shared/js/enrolment/unlocks.js"></script>
+    <script src="../../shared/js/enrolment/overload.js"></script>
     <script src="../../shared/js/enrolment/planoverview.js"></script>
     <script src="../../shared/engine/preferences.js"></script>
     <script src="../../shared/js/curriculum/prospectusgrid.js"></script>
@@ -587,6 +580,7 @@
     <script src="../../shared/js/app/motion.js"></script>
     <script src="../../shared/js/app/profilephoto.js"></script>
     <script src="../../shared/js/app/theme.js"></script>
+    <script src="../../shared/js/app/staffprofile.js"></script>
     <script src="studentpreview.js"></script>
     <script src="../../shared/js/app/onboarding.js"></script>
     <script src="studentdashboard.js"></script>
