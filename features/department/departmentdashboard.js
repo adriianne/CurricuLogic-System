@@ -2716,7 +2716,10 @@ async function initHistoryCard() {
     if (!body || !window.RequestHistory) return;
     if (HISTORY && HISTORY_FOR === (PROGRAM?.id ?? null)) { await HISTORY.reload(); return; }
     HISTORY_FOR = PROGRAM?.id ?? null;
-    HISTORY = await window.RequestHistory.mount(body, { supabase: PREVIEW ? null : supabase, program: PROGRAM });
+    HISTORY = await window.RequestHistory.mount(body, {
+        supabase: PREVIEW ? null : supabase, program: PROGRAM,
+        onUndo: () => { refreshOverloadBadge(); OVERLOAD?.reload(); },      // an undone decision is waiting again
+    });
 }
 
 async function initSchedule() {

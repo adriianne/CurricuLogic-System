@@ -107,6 +107,14 @@ const SAMPLE = {
     ],
 };
 
+/* Select all: a waiting request the Dean can approve in one go (not one above the 30-unit limit), and the totals of the ones picked. */
+function approvable(row, year, term) { return stateOf(row, year, term) === 'waiting' && Number(row.requested_units) <= MAX_APPROVE; }
+function bulkTotals(rows, ids) {
+    const set = ids instanceof Set ? ids : new Set(ids ?? []);
+    const picked = (rows ?? []).filter((r) => set.has(r.id));
+    return { count: picked.length, units: picked.reduce((t, r) => t + (Number(r.requested_units) || 0), 0) };
+}
+
 /* ---------- the list ---------- */
 
 async function mount(container, { supabase = null, program = null, onChange, onHistory } = {}) {
@@ -114,7 +122,7 @@ async function mount(container, { supabase = null, program = null, onChange, onH
     const preview = !supabase;
     const st = {
         rows: preview ? SAMPLE.rows.map((r) => ({ ...r })) : [], subjects: preview ? SAMPLE.subjects : {}, records: preview ? SAMPLE.records : [],
-        year: preview ? SAMPLE.year : null, term: preview ? SAMPLE.term : null, filter: 'waiting', search: '', deciding: null, open: null, limit: PAGE, msg: null, busy: false,
+        year: preview ? SAMPLE.year : null, term: preview ? SAMPLE.term : null, filter: 'waiting', search: '', deciding: null, open: null, limit: PAGE, msg: null, busy: false, picked: new Set(), confirmBulk: false, confirmOne: null,
     };
 
     function say(text, kind) { st.msg = text ? { text, kind: kind || '' } : null; const el = container.querySelector('[data-ol="msg"]'); if (el) { el.textContent = text || ''; el.className = 'msg' + (kind ? ` is-${kind}` : ''); } }
@@ -145,6 +153,9 @@ async function mount(container, { supabase = null, program = null, onChange, onH
                 st.records = recs ?? [];
             }
         }
+        const stillOpen = new Set(st.rows.filter((r) => approvable(r, st.year, st.term)).map((r) => r.id));
+        st.picked = new Set([...st.picked].filter((id) => stillOpen.has(id)));
+        if (!st.picked.size) st.confirmBulk = false;
         draw();
         if (typeof onChange === 'function') onChange(counts(st.rows, st.year, st.term).waiting);
     }
@@ -160,7 +171,7 @@ async function mount(container, { supabase = null, program = null, onChange, onH
             : s === 'expired' ? ['none', 'Expired']
             : ['none', 'Cancelled'];
         const tooMany = Number(r.requested_units) > MAX_APPROVE;
-        const open = st.open === r.id || st.deciding === r.id;
+        const open = st.open === r.id || st.deciding === r.id || st.confirmOne === r.id;
         const acts = s === 'waiting' ? `<button type="button" class="rq-approve rq-sm" data-ol="approve" data-id="${r.id}"${tooMany ? ' disabled title="More than 30 units: decline it and ask the student to choose fewer subjects"' : ''}><i class="fa-solid fa-check" aria-hidden="true"></i> Approve +${esc(r.requested_units)}</button>
                 <button type="button" class="rq-decline rq-sm" data-ol="ask-decline" data-id="${r.id}" aria-label="Decline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>` : '';
         const detail = open ? `<div class="rq-row-detail">
@@ -169,12 +180,16 @@ async function mount(container, { supabase = null, program = null, onChange, onH
                 ${r.decision_reason ? `<p class="rq-note"><i class="fa-solid fa-comment" aria-hidden="true"></i> Department: ${esc(r.decision_reason)}</p>` : ''}
                 <div class="rq-stats"><div><span>Units asked</span><b>${esc(r.requested_units)}</b></div>${s === 'waiting' ? `<div><span>Taking now</span><b>${esc(plural(sum.enrolledUnits, 'unit'))}</b></div><div><span>Failed before</span><b>${sum.failed.length ? esc(sum.failed.join(', ')) : 'none'}</b></div>` : ''}
                     <div><span>Sent</span><b>${esc(dateText(r.created_at))}${r.term ? ' · ' + esc(TERM_NAME[r.term] ?? '') : ''}</b></div></div>
+                ${st.confirmOne === r.id ? `<div class="sw-decide"><p><strong>Approve +${esc(plural(r.requested_units, 'unit'))} for ${esc(personName(r.student))}?</strong> They are told and can submit a plan over the limit. Check that their letter reached the office. You can undo it from History for 10 minutes.</p>
+                    <button type="button" class="rq-approve rq-sm" data-ol="approve-yes" data-id="${r.id}">Yes, approve +${esc(r.requested_units)}</button> <button type="button" class="btn-link" data-ol="approve-no">Cancel</button></div>` : ''}
                 ${st.deciding === r.id ? `<div class="sw-decide"><p><strong>Decline this request?</strong> ${esc(personName(r.student))} reads your reason.</p>
                     <label for="ol-why">Reason</label><input type="text" id="ol-why" data-ol="why" maxlength="300" placeholder="For example: no letter was received by the office" autocomplete="off">
                     <button type="button" class="btn-primary" data-ol="decline" data-id="${r.id}">Decline</button> <button type="button" class="btn-link" data-ol="cancel">Cancel</button></div>` : ''}
             </div>` : '';
-        return `<article class="rq-row rq-${esc(s)}${open ? ' is-open' : ''}" data-row="${r.id}">
-            <div class="rq-row-main" data-ol="toggle" data-id="${r.id}" role="button" tabindex="0" aria-expanded="${open}">
+        const pick = approvable(r, st.year, st.term)
+            ? `<label class="rq-pick"><input type="checkbox" data-ol="pick" value="${r.id}"${st.picked.has(r.id) ? ' checked' : ''} aria-label="Select ${esc(personName(r.student))}"></label>` : '';
+        return `<article class="rq-row rq-${esc(s)}${open ? ' is-open' : ''}${pick ? ' has-pick' : ''}" data-row="${r.id}">
+            ${pick}<div class="rq-row-main" data-ol="toggle" data-id="${r.id}" role="button" tabindex="0" aria-expanded="${open}">
                 <span class="rq-avatar" aria-hidden="true">${esc(initialsOf(r.student))}</span>
                 <div class="rq-who"><strong>${esc(personName(r.student))}</strong><span class="dim">${esc(r.student?.student_id ?? '')}${r.student?.year_level ? ' · Yr ' + esc(r.student.year_level) : ''}</span></div>
                 <div class="rq-codes">${codes}</div>
@@ -190,6 +205,14 @@ async function mount(container, { supabase = null, program = null, onChange, onH
         const c = counts(st.rows, st.year, st.term);
         const tile = (key, label, n, tone) => `<button type="button" class="rq-tile rq-tile-${tone}" data-ol="filter" data-filter="${key}" aria-pressed="${st.filter === key}"><b>${n}</b><span>${esc(label)}</span></button>`;
         const list = filterRows(st.rows, { filter: 'waiting', search: st.search, year: st.year, term: st.term });
+        const can = list.filter((r) => approvable(r, st.year, st.term));
+        const tot = bulkTotals(st.rows, st.picked);
+        const allOn = can.length > 0 && can.every((r) => st.picked.has(r.id));
+        const bulk = can.length ? `<div class="rq-bulk"><label class="rq-bulk-all"><input type="checkbox" data-ol="pick-all"${allOn ? ' checked' : ''}> Select all (${can.length})</label>
+                <span class="dim">${tot.count ? `${tot.count} selected · +${esc(plural(tot.units, 'unit'))}` : 'Tick the requests to approve together'}</span>
+                <button type="button" class="rq-approve rq-sm" data-ol="bulk"${tot.count ? '' : ' disabled'}><i class="fa-solid fa-check-double" aria-hidden="true"></i> Approve selected${tot.count ? ` (${tot.count})` : ''}</button></div>
+            ${st.confirmBulk && tot.count ? `<div class="sw-decide"><p><strong>Approve ${esc(plural(tot.count, 'request'))} (+${esc(plural(tot.units, 'unit'))} in total)?</strong> Each student is told and can submit a plan over the limit. Check that their letters reached the office.</p>
+                <button type="button" class="rq-approve rq-sm" data-ol="bulk-yes">Yes, approve ${tot.count}</button> <button type="button" class="btn-link" data-ol="bulk-no">Cancel</button></div>` : ''}` : '';
         const emptyTitle = st.search ? 'No request matches that search' : 'Nothing is waiting';
         const emptyText = st.search ? 'Try another name or student ID.' : 'When a student asks for an overload, it appears here. Decided requests are in History.';
         container.innerHTML = `<div class="rq">
@@ -200,6 +223,7 @@ async function mount(container, { supabase = null, program = null, onChange, onH
             <div class="rq-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                 <input type="search" data-ol="search" placeholder="Search by name or student ID" autocomplete="off" aria-label="Search overload requests" maxlength="100" value="${esc(st.search)}"></div>
             <div class="msg" role="status" data-ol="msg"></div>
+            ${bulk}
             ${list.length ? `<div class="rq-list">${list.slice(0, st.limit).map(cardHtml).join('')}</div>${list.length > st.limit ? `<div class="rq-more"><span class="dim">Showing ${st.limit} of ${list.length}</span> <button type="button" class="btn-small" data-ol="more">Show ${Math.min(PAGE, list.length - st.limit)} more</button></div>` : list.length > PAGE ? `<p class="rq-more dim">Showing all ${list.length}</p>` : ''}` : `<div class="rq-empty"><span class="rq-empty-icon" aria-hidden="true"><i class="fa-solid fa-inbox"></i></span><h3>${emptyTitle}</h3><p>${emptyText}</p></div>`}
         </div>`;
         if (st.msg) say(st.msg.text, st.msg.kind);
@@ -214,6 +238,20 @@ async function mount(container, { supabase = null, program = null, onChange, onH
         box?.focus(); box?.setSelectionRange(pos, pos);
     });
 
+    container.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.matches('[data-ol="pick"]')) {
+            const id = Number(t.value);
+            if (t.checked) st.picked.add(id); else st.picked.delete(id);
+            st.confirmBulk = false; draw(); return;
+        }
+        if (t.matches('[data-ol="pick-all"]')) {
+            const ids = filterRows(st.rows, { filter: 'waiting', search: st.search, year: st.year, term: st.term }).filter((r) => approvable(r, st.year, st.term)).map((r) => r.id);
+            if (t.checked) ids.forEach((id) => st.picked.add(id)); else ids.forEach((id) => st.picked.delete(id));
+            st.confirmBulk = false; draw();
+        }
+    });
+
     container.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-ol]');
         if (!b || b.matches('input')) return;
@@ -223,19 +261,39 @@ async function mount(container, { supabase = null, program = null, onChange, onH
         if (act === 'more') { st.limit += PAGE; draw(); return; }
         if (act === 'toggle') { const id = Number(b.dataset.id); if (st.deciding === id) return; st.open = st.open === id ? null : id; draw(); return; }
         if (act === 'cancel') { st.deciding = null; say(''); draw(); return; }
-        if (act === 'ask-decline') { st.deciding = Number(b.dataset.id); say(''); draw(); container.querySelector('[data-ol="why"]')?.focus(); return; }
+        if (act === 'approve') { st.confirmOne = Number(b.dataset.id); st.deciding = null; st.open = st.confirmOne; say(''); draw(); return; }
+        if (act === 'approve-no') { st.confirmOne = null; draw(); return; }
+        if (act === 'ask-decline') { st.deciding = Number(b.dataset.id); st.confirmOne = null; say(''); draw(); container.querySelector('[data-ol="why"]')?.focus(); return; }
+        if (act === 'bulk') { if (st.picked.size) { st.confirmBulk = true; say(''); draw(); } return; }
+        if (act === 'bulk-no') { st.confirmBulk = false; draw(); return; }
         if (preview) return say('Preview: nothing is saved here.', 'error');
         if (st.busy) return;
+        if (act === 'bulk-yes') {
+            const todo = st.rows.filter((r) => st.picked.has(r.id) && approvable(r, st.year, st.term));
+            if (!todo.length) return;
+            st.busy = true; b.disabled = true;
+            let ok = 0; const failed = [];
+            // one decision at a time, the same call as the single Approve: the database approves the units each student asked for
+            for (const r of todo) {
+                const { error } = await supabase.rpc('dept_decide_overload', { p_id: r.id, p_approve: true, p_units: null, p_reason: null });
+                if (error) failed.push(`${personName(r.student)}: ${describeError(error)}`); else ok++;
+            }
+            st.busy = false; st.confirmBulk = false; st.picked = new Set();
+            await load();
+            if (failed.length) return say(`Approved ${ok} of ${todo.length}. Not approved: ${failed.slice(0, 3).map((f) => f.replace(/\.+$/, '')).join(' · ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.`, 'error');
+            return say(`Approved ${plural(ok, 'request')}. The students are told and can submit their plans. They are now in History.`, 'success');
+        }
         const id = Number(b.dataset.id);
-        if (act === 'approve') {
+        if (act === 'approve-yes') {
             const row = st.rows.find((r) => r.id === id);
             st.busy = true; b.disabled = true;
             // no units are sent: the database approves the units the student asked for
             const { error } = await supabase.rpc('dept_decide_overload', { p_id: id, p_approve: true, p_units: null, p_reason: null });
             st.busy = false; b.disabled = false;
             if (error) return say(describeError(error), 'error');
+            st.confirmOne = null;
             await load();
-            return say(`Approved +${plural(row?.requested_units ?? 0, 'unit')} for ${personName(row?.student)}. They are told and can submit the plan. It is now in History.`, 'success');
+            return say(`Approved +${plural(row?.requested_units ?? 0, 'unit')} for ${personName(row?.student)}. They are told and can submit the plan. It is now in History, where you can undo it for 10 minutes.`, 'success');
         }
         if (act === 'decline') {
             const why = container.querySelector('[data-ol="why"]')?.value ?? '';
@@ -247,7 +305,7 @@ async function mount(container, { supabase = null, program = null, onChange, onH
             if (error) return say(describeError(error), 'error');
             st.deciding = null;
             await load();
-            return say('Declined. The student was told why. It is now in History.', 'success');
+            return say('Declined. The student was told why. It is now in History, where you can undo it for 10 minutes.', 'success');
         }
     });
 
@@ -259,6 +317,6 @@ async function mount(container, { supabase = null, program = null, onChange, onH
     return { reload: load };
 }
 
-return { TAB_LABEL, MAX_APPROVE, stateOf, counts, filterRows, loadSummary, initialsOf, describeError, dateText, mount, SAMPLE };
+return { TAB_LABEL, MAX_APPROVE, approvable, bulkTotals, stateOf, counts, filterRows, loadSummary, initialsOf, describeError, dateText, mount, SAMPLE };
 
 }));

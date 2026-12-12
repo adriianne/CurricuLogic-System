@@ -53,8 +53,10 @@ describe('turning requests into history rows', () => {
 
 describe('the History tab', () => {
     const src = read('shared/js/schedule/requesthistory.js');
-    test('it is read-only: nothing here writes to the database', () => {
-        assert.doesNotMatch(src, /\.rpc\(|\.insert\(|\.update\(|\.delete\(/);
+    test('it only reads, except for the one undo call: no insert, update or delete, and the only function it calls is dept_undo_overload', () => {
+        assert.doesNotMatch(src, /\.insert\(|\.update\(|\.delete\(/);
+        const calls = [...src.matchAll(/\.rpc\('([a-z_]+)'/g)].map((m) => m[1]);
+        assert.deepEqual(calls, ['dept_undo_overload']);
     });
     test('20 at a time, tiles, search, click to read the reasons, an empty state', () => {
         assert.match(src, /const PAGE = 20;/);
