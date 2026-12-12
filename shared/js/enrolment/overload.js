@@ -36,6 +36,22 @@ function pill(request) {
     return `<span class="pill ok ov-pill" title="The Dean approved extra units for this plan">Approved overload plan (+${esc(plural(n, 'unit'))})</span>`;
 }
 
+/* Why a subject could be the one that goes over the limit, or '' when it is just a regular subject of this semester. A student's own year and
+   semester are never over the limit by themselves (the limit is the heaviest regular semester), so these are the ones the form lists:
+   a retake, a subject from another year level, a subject of the other semester, an elective beyond its slots.
+   A subject with no such details (the preview samples) is always listed. */
+function reasonFor(c, ctx) {
+    if (!c || c.retake === undefined) return 'Open subject';
+    if (c.retake) return 'Retake';
+    if (c.elective && c.yearLevel == null) return 'Extra elective';
+    const mine = Number(ctx && ctx.yearLevel) || null;
+    const year = Number(c.yearLevel) || null;
+    if (mine && year && year !== mine) return year < mine ? 'From year ' + year : 'Ahead: year ' + year;
+    const term = Number(ctx && ctx.term) || null, sem = Number(c.termNo) || null;
+    if (term && sem && sem !== term) return 'Other semester';
+    return '';
+}
+
 /* What this student's request for THIS term looks like: an open one first, else the latest declined one (so the reason is read). */
 function currentState(rows, year, term) {
     const mine = (rows ?? []).filter((r) => Number(r.academic_year) === Number(year) && Number(r.term) === Number(term));
@@ -172,14 +188,15 @@ function loadBar(load) {
     return { limit, extra, used, total, pct, over, text: used + ' of ' + limit + ' units' + (extra ? ' (+' + extra + ' approved)' : ''), tone: over > extra ? 'bad' : over > 0 ? 'extra' : 'ok' };
 }
 
-async function mountStudent(container, { supabase = null, year = null, term = null, getCandidates, getLoad, onChange } = {}) {
+async function mountStudent(container, { supabase = null, year = null, term = null, getCandidates, getContext, getLoad, onChange } = {}) {
     if (!container) return null;
     const preview = !supabase;
     const MIN_KEY = 'curriculogic.student.overload.min';
     const readMin = () => { try { return container.ownerDocument.defaultView.localStorage.getItem(MIN_KEY) === '1'; } catch (_) { return false; } };
     const saveMin = (v) => { try { container.ownerDocument.defaultView.localStorage.setItem(MIN_KEY, v ? '1' : '0'); } catch (_) { /* private window */ } };
-    const st = { min: readMin(), rows: [], open: false, picked: new Set(), msg: null, busy: false, extra: 0, kind: 'none' };
+    const st = { all: false, key: null, min: readMin(), rows: [], open: false, picked: new Set(), msg: null, busy: false, extra: 0, kind: 'none' };
     const candidates = () => (typeof getCandidates === 'function' ? getCandidates() : []) || [];
+    const context = () => (typeof getContext === 'function' ? getContext() : {}) || {};
     const loadNow = () => (typeof getLoad === 'function' ? getLoad() : (preview ? { limit: 20, extra: 0, taking: 0, selected: 14 } : null));
 
     function say(text, kind) { st.msg = text ? { text, kind: kind || '' } : null; const el = container.querySelector('[data-ov="msg"]'); if (el) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' is-' + kind : ''); } }
@@ -193,10 +210,12 @@ async function mountStudent(container, { supabase = null, year = null, term = nu
         }
         const s = currentState(st.rows, year, term);
         const extra = s.kind === 'approved' ? Math.max(0, Math.floor(Number(s.row.approved_units) || 0)) : 0;
-        const changed = extra !== st.extra;
-        st.extra = extra;
+        // the page hears about a new approval, a new request or a new decision, so it can tick and label the requested subjects
+        const key = s.kind + ':' + (s.row ? s.row.id : '');
+        const changed = extra !== st.extra || key !== st.key;
+        st.extra = extra; st.key = key;
         draw();
-        if (changed && typeof onChange === 'function') await onChange(extra);
+        if (changed && typeof onChange === 'function') await onChange(extra, s);
     }
 
     function barHtml(kind) {
@@ -216,14 +235,20 @@ async function mountStudent(container, { supabase = null, year = null, term = nu
 
     function formHtml() {
         if (!st.open) return '';
-        const list = preview ? SAMPLE_CANDIDATES : candidates();
-        const units = list.filter((c) => st.picked.has(c.id)).reduce((t, c) => t + (Number(c.units) || 0), 0);
+        const all = (preview ? SAMPLE_CANDIDATES : candidates()).map((c) => ({ ...c, why: reasonFor(c, context()) }));
+        // only the subjects that can go over the limit, unless the student asks for every open subject
+        const list = st.all ? all : all.filter((c) => c.why);
+        const hidden = all.length - list.length;
+        const units = all.filter((c) => st.picked.has(c.id)).reduce((t, c) => t + (Number(c.units) || 0), 0);
         const card = (c) => '<label class="ov-opt' + (st.picked.has(c.id) ? ' is-on' : '') + '"><input type="checkbox" data-ov="pick" value="' + esc(c.id) + '"' + (st.picked.has(c.id) ? ' checked' : '') + '>'
-                + '<span class="ov-opt-main"><strong>' + esc(c.code) + '</strong><span>' + esc(c.title) + '</span></span><span class="ov-opt-units">' + esc(plural(c.units, 'unit')) + '</span></label>';
+                + '<span class="ov-opt-main"><strong>' + esc(c.code) + '</strong><span>' + esc(c.title) + '</span></span>'
+                + (c.why ? '<span class="ov-why">' + esc(c.why) + '</span>' : '') + '<span class="ov-opt-units">' + esc(plural(c.units, 'unit')) + '</span></label>';
         const mine = list.filter((c) => c.inPlan), others = list.filter((c) => !c.inPlan);
-        const cards = !list.length ? '<p class="dim">No subject is open to you this term.</p>'
+        const more = hidden > 0 ? '<p class="ov-more"><button type="button" class="btn-link" data-ov="all">Show all open subjects (' + hidden + ' more)</button></p>' : '';
+        const cards = !all.length ? '<p class="dim">No subject is open to you this term.</p>'
+            : !list.length ? '<p class="dim">None of your open subjects is normally over the limit: a regular subject of your year and semester fits within it. If yours is, show every open subject.</p>' + more
             : (mine.length ? '<p class="ov-group">From your plan</p>' + mine.map(card).join('') : '')
-                + (others.length ? (mine.length ? '<p class="ov-group">Other subjects open to you</p>' : '') + others.map(card).join('') : '');
+                + (others.length ? (mine.length ? '<p class="ov-group">Other subjects</p>' : '') + others.map(card).join('') : '') + more;
         return '<div class="ov-form">'
             + '<div class="ov-part"><div class="ov-part-head"><span class="ov-num">1</span><span class="ov-label">Which subject(s) from your plan go over your limit?</span><span class="ov-total" data-ov="sum">' + (units ? esc(plural(units, 'unit')) + ' selected' : 'Nothing selected yet') + '</span></div>'
             + '<div class="ov-list">' + cards + '</div></div>'
@@ -286,7 +311,8 @@ async function mountStudent(container, { supabase = null, year = null, term = nu
         const b = e.target.closest('[data-ov]');
         if (!b || b.matches('input, textarea')) return;
         const act = b.dataset.ov;
-        if (act === 'open') { st.open = true; st.picked = new Set(candidates().filter((c) => c.inPlan).map((c) => c.id)); say(''); draw(); return; }
+        if (act === 'open') { st.open = true; st.all = false; st.picked = new Set(candidates().filter((c) => c.inPlan && reasonFor(c, context())).map((c) => c.id)); say(''); draw(); return; }
+        if (act === 'all') { st.all = true; draw(); return; }
         if (act === 'min') { st.min = !st.min; saveMin(st.min); draw(); return; }
         if (act === 'close') { st.open = false; say(''); draw(); return; }
         if (preview && (act === 'send' || act === 'cancel')) return say('Preview: nothing is saved here.', 'error');
@@ -320,6 +346,6 @@ async function mountStudent(container, { supabase = null, year = null, term = nu
     return { reload: load, setLoad, extra: () => st.extra };
 }
 
-return { LETTER_NOTE, pill, currentState, requestProblem, describeError, approvedExtra, withLabel, stepStates, tagFor, loadBar, overText, declinedNote, letterDialogHtml, showLetterDialog, mountStudent };
+return { LETTER_NOTE, pill, reasonFor, currentState, requestProblem, describeError, approvedExtra, withLabel, stepStates, tagFor, loadBar, overText, declinedNote, letterDialogHtml, showLetterDialog, mountStudent };
 
 }));

@@ -70,6 +70,26 @@ function unitLimits() {
    limit for the plan page, and the server checks (submit-advising-request, assess-student) read the same approval. */
 let OVERLOAD_EXTRA = 0;
 let OVERLOAD_UI = null;
+/* This term's request: where it stands and which subjects it named. The plan list labels those subjects, and an approval ticks them once. */
+let OVERLOAD_STATE = { kind: 'none', ids: new Set(), id: null };
+function overloadChip(subjectId) {
+    if (!OVERLOAD_STATE.ids.has(subjectId)) return '';
+    if (OVERLOAD_STATE.kind === 'approved') return '<span class="pg-chip ok" title="The Dean approved extra units for this subject">Overload approved</span>';
+    if (OVERLOAD_STATE.kind === 'pending') return '<span class="pg-chip info" title="Waiting for the Dean">Overload requested</span>';
+    return '';
+}
+/* The first time an approval is seen on this device, the subjects it named are ticked in the plan (those that are still open to the student).
+   It happens once per approval, so a subject the student unticks later stays unticked. */
+function tickOverloadSubjects() {
+    const o = OVERLOAD_STATE;
+    if (o.kind !== 'approved' || !o.id || !RESULT) return;
+    const key = 'curriculogic.student.overload.ticked.' + o.id;
+    try { if (window.localStorage.getItem(key)) return; } catch (e) { /* private window: tick again next time */ }
+    try {
+        for (const e of pickerCandidates()) if (o.ids.has(e.subject.id)) SELECTED_SUBJECT_IDS.add(e.subject.id);
+    } catch (e) { return; }
+    try { window.localStorage.setItem(key, '1'); } catch (e) { /* fine */ }
+}
 
 /* Reads the live term/year once, at boot, before loadKB() or
    submitAdvisingRequest() ever consult CURRENT_TERM/CURRENT_YEAR.
@@ -2222,15 +2242,22 @@ async function initOverloadCard() {
     if (OVERLOAD_UI) { await OVERLOAD_UI.reload(); return; }
     OVERLOAD_UI = await window.Overload.mountStudent(box, {
         supabase: PREVIEW ? null : supabase, year: CURRENT_YEAR, term: CURRENT_TERM,
-        getCandidates: () => (RESULT?.eligible ?? []).map(e => ({ id: e.subject.id, code: e.subject.code, title: e.subject.title, units: Number(e.subject.units) || 0, inPlan: SELECTED_SUBJECT_IDS.has(e.subject.id) })),
+        getCandidates: () => (RESULT?.eligible ?? []).map(e => ({ id: e.subject.id, code: e.subject.code, title: e.subject.title, units: Number(e.subject.units) || 0, inPlan: SELECTED_SUBJECT_IDS.has(e.subject.id),
+            retake: !!e.retake, elective: e.subject.is_elective === true || e.subject.elective_type != null, yearLevel: e.subject.year_level ?? null, termNo: e.subject.term ?? null })),
+        getContext: () => ({ yearLevel: Number(STUDENT?.year_level) || null, term: CURRENT_TERM }),
         getLoad: overloadLoad,
-        onChange: async (extra) => {
-            if (extra === OVERLOAD_EXTRA) return;
-            OVERLOAD_EXTRA = extra;
-            RESULT = await runAssessment(STUDENT);
-            renderStats();
-            renderEligibility(STUDENT);
-            if (currentView() === 'plan') loadRequestPicker();
+        onChange: async (extra, state) => {
+            OVERLOAD_STATE = state
+                ? { kind: state.kind, ids: new Set(((state.row && state.row.subject_ids) || []).map(Number)), id: state.row ? state.row.id : null }
+                : { kind: 'none', ids: new Set(), id: null };
+            if (extra !== OVERLOAD_EXTRA) {
+                OVERLOAD_EXTRA = extra;
+                RESULT = await runAssessment(STUDENT);
+                renderStats();
+                renderEligibility(STUDENT);
+            }
+            tickOverloadSubjects();
+            if (currentView() === 'plan') { await loadRequestPicker(); OVERLOAD_UI?.setLoad(); }
         },
     });
 }
@@ -2412,6 +2439,7 @@ async function loadRequestPicker() {
                 </span>
                 <span class="req-units">${s.units ?? ''} units</span>
                 ${entry.override ? '<span class="pg-chip open unlock-pill">Unlocked by Dean</span>' : ''}
+                ${overloadChip(s.id)}
                 ${entry.retake ? '<span class="pg-chip danger">Retake</span>' : ''}
                 ${rejected ? `<span class="pg-chip danger">Previously rejected</span>` : ''}
             </label>`;

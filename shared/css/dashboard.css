@@ -5119,3 +5119,22 @@ html[data-theme="dark"] .ov-declined-next { color: #d1d5db; }
 html[data-theme="dark"] .ov-min { color: #c4cde0; }
 html[data-theme="dark"] .ov-min:hover { background: rgba(255, 255, 255, 0.08); }
 @media (max-width: 520px) { .ov-min span { display: none; } }
+
+/* Overload form: why a subject is listed, and the link that shows every open subject */
+.ov-why { flex: none; align-self: center; padding: 0.1rem 0.5rem; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.ov-more { margin: 0.4rem 0 0; }
+html[data-theme="dark"] .ov-why { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+
+/* Dean: select several waiting requests and approve them together */
+.rq-row.has-pick { position: relative; }
+.rq-row.has-pick .rq-row-main { padding-left: 2.5rem; }
+.rq-pick { position: absolute; left: 0.75rem; top: 0.95rem; z-index: 1; display: inline-flex; cursor: pointer; }
+.rq-pick input, .rq-bulk-all input { width: 1.05rem; height: 1.05rem; accent-color: var(--indigo); cursor: pointer; }
+.rq-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 var(--s2); padding: 0.55rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: rgba(79, 70, 229, 0.04); }
+.rq-bulk-all { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+.rq-bulk .dim { flex: 1 1 12rem; font-size: 0.86rem; }
+.rq-approve:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* History: take a decision back for a few minutes */
+.rq-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0.6rem 0 0; padding-top: 0.6rem; border-top: 1px dashed var(--line); }
+.rq-undo .dim { flex: 1 1 14rem; font-size: 0.86rem; }
