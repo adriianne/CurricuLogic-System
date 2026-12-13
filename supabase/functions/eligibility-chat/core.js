@@ -220,4 +220,30 @@ const CALL_LIMITS = {
     hardLimitMs: 40000,    // and no call may run past 40 s from the start (a safety net: the budget normally ends it at 30 s)
 };
 
-module.exports = { interpretAssessment, cleanWishes, usageRow, NOT_READY, TRY_AGAIN, CALL_LIMITS };
+/* What Cura is told about the student's background (db/150): the type (transferee, returnee, shiftee) and the subjects the Registrar credited.
+   A credit counts as passed, so the engine already treats it that way; this only lets Cura SAY why a subject is open and answer "was my old
+   subject counted?". A regular student with no credits has no background (null), so nothing changes for them. */
+const BACKGROUND_TYPES = ['transferee', 'returnee', 'shiftee'];
+const MAX_CREDITS_SHOWN = 60;
+const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+function summarizeBackground(student, credits) {
+  const type = BACKGROUND_TYPES.includes(student && student.student_type) ? student.student_type : 'regular';
+  const list = (Array.isArray(credits) ? credits : [])
+    .filter((c) => c && !c.revoked_at && c.subject)
+    .slice(0, MAX_CREDITS_SHOWN)
+    .map((c) => ({
+      code: clip(c.subject.code, 30),
+      title: clip(c.subject.title, 120),
+      from: clip(c.origin_name, 120),
+      grade: c.grade_number != null && c.grade_number !== '' && Number.isFinite(Number(c.grade_number)) ? 'CRD ' + Number(c.grade_number).toFixed(2) : 'CRD',
+    }));
+  if (type === 'regular' && list.length === 0) return null;
+  return {
+    studentType: type,
+    previousProgramme: type === 'shiftee' && student.previous_program ? clip(student.previous_program, 120) : null,
+    creditedSubjects: list,
+  };
+}
+
+module.exports = { interpretAssessment, cleanWishes, usageRow, summarizeBackground, NOT_READY, TRY_AGAIN, CALL_LIMITS };
