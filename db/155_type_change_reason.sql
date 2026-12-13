@@ -1,6 +1,6 @@
 -- 155_type_change_reason.sql
 --
--- STATUS: DRAFT, NOT APPLIED. Tried on a laptop first (node db/tools/run_local.mjs 155 --with=150,153,154). Apply only after the owner says yes.
+-- STATUS: APPLIED LIVE 13 Dec 2026 (tried on a laptop first: node db/tools/run_local.mjs 155 --with=150,153,154; rolled-back live test passed 7 of 7).
 --
 -- WHY
 --   The Registrar can change the type of a student who is already a transferee, a shiftee or a returnee (including back to Regular). The change was logged
