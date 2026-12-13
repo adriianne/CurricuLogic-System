@@ -18,6 +18,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const CODE_RE = /^[A-Za-z]{2,10}$/;
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
+/* A reason has to be written in words: at least 3 letters (so 123 or !!! is refused). db/145 applies the same rule. */
+const reasonOk = (s) => (clean(s).match(/\p{L}/gu) || []).length >= 3 && clean(s).length <= 300;
+
 /* Every message is { title, tip }: what is wrong, then what to do about it. say() joins them into one sentence. */
 const say = (m) => (m ? `${m.title} ${m.tip}` : '');
 
@@ -55,7 +58,7 @@ function friendly(raw) {
     if (/choose a college/i.test(text)) return { title: 'Please choose a college.', tip: 'Pick one from the list, or add it first in the "Add a college" card.' };
     if (/already (active|inactive)/i.test(text)) return { title: `It is already ${/inactive/i.test(text) ? 'inactive' : 'active'}.`, tip: 'Another person may have just changed it. Reload the page to see how it is now.' };
     if (/college is inactive/i.test(text)) return { title: 'Its college is inactive.', tip: 'Make the college active first. Then a programme can be added to it or made active.' };
-    if (/reason/i.test(text)) return { title: 'Please give a reason.', tip: 'Write 3 to 300 characters, so the history says why it was made inactive.' };
+    if (/reason/i.test(text)) return { title: 'Please give a reason.', tip: 'Write it in words (at least 3 letters, up to 300 characters), so the history says why it was made inactive.' };
     if (/failed to fetch|network|connection|timed? ?out|load failed/i.test(text)) return { title: 'The connection was lost.', tip: 'Nothing was saved. Check your internet connection, then press the button again. What you typed is still there.' };
     if (/not found/i.test(text)) return { title: 'That item no longer exists.', tip: 'Another person may have changed it. Reload the page and try again.' };
     return { title: 'The change could not be saved.', tip: text || 'Please try again, or reload the page.' };
@@ -95,6 +98,24 @@ const options = (colleges, chosen) => '<option value="">Select college…</optio
 
 /* The programmes that belong to a college, and the ones whose college is not on the list (an old or mistyped name). */
 const inCollege = (programs, c) => programs.filter((p) => String(p.college ?? '').trim().toLowerCase() === c.name.toLowerCase());
+/* The four chips above the cards filter them: 'programs' (every active programme), 'dean' (active programmes with no Dean) and
+   'inactive' (inactive colleges and programmes). No chip, or 'colleges', is the normal view. */
+const CHIPS = ['programs', 'dean', 'inactive'];
+const chipFilter = (chip, deans) => {
+    if (chip === 'programs') return isActive;
+    if (chip === 'dean') return (p) => isActive(p) && !!deans && !(deans.get(p.id) ?? []).length;
+    if (chip === 'inactive') return (p) => !isActive(p);
+    return null;
+};
+/* The text the "Copy list" button puts on the clipboard: the programmes that need a Dean, by college. */
+function deanListText(programs, colleges, deans) {
+    const need = programs.filter(chipFilter('dean', deans))
+        .sort((a, b) => String(a.college ?? '').localeCompare(String(b.college ?? '')) || String(a.code).localeCompare(String(b.code)));
+    if (!need.length) return 'Every active programme has a Dean.';
+    return ['Programmes that need a Dean (' + need.length + '):']
+        .concat(need.map((p) => '- ' + p.code + ' - ' + p.name + (p.college ? ' (' + p.college + ')' : '')))
+        .concat(['', 'Please create a Department account for each, or add it to a Dean\'s programmes in Staff management.']).join('\n');
+}
 const orphansOf = (programs, colleges) => programs.filter((p) => !colleges.some((c) => c.name.toLowerCase() === String(p.college ?? '').trim().toLowerCase()));
 
 /* A programme or college row from before db/144 has no flag at all: it counts as active. */
@@ -107,6 +128,7 @@ const studentsLine = (n) => (n === null || n === undefined ? '' : `${plural(n, '
 
 function html(state) {
     const { programs, colleges, editProgram, editCollege } = state;
+    const chip = CHIPS.includes(state.chip) ? state.chip : null;       // which chip is pressed (null: the normal view)
     const showOff = !!state.showInactive;                    // inactive programmes and colleges are hidden until the Registrar asks to see them
     const canToggle = state.canToggle !== false;             // false only while the database has no active/inactive flag yet (before db/144)
     const confirming = state.confirming ?? null;             // { kind: 'program' | 'college', id, students } while the reason is being asked
@@ -144,7 +166,7 @@ function html(state) {
                 <button type="button" class="btn-link" data-pm="cancel">Cancel</button></td>
         </tr>` : `
         <tr data-program="${esc(p.id)}"${isActive(p) ? '' : ' class="pm-off"'}>
-            <td class="mono"><strong>${esc(p.code)}</strong>${offTag(p)}</td>
+            <td class="mono"><strong class="pm-code">${esc(p.code)}</strong>${offTag(p)}</td>
             <td>${esc(p.name)}</td>
             <td>${deanCell(p)}</td>
             <td class="pm-actions"><button type="button" class="btn-link" data-pm="edit-program">Edit</button>${programToggle(p)}</td>
@@ -191,8 +213,9 @@ function html(state) {
     const collegeCard = (c) => {
         const off = !isActive(c);
         const all = inCollege(programs, c);
-        const list = showOff ? all : all.filter(isActive);
-        const hidden = all.length - list.length;
+        const list = chip ? all.filter(chipFilter(chip, deans)) : (showOff ? all : all.filter(isActive));
+        if (chip && !list.length && !(chip === 'inactive' && off)) return '';      // nothing in this college matches the chip
+        const hidden = chip ? 0 : all.length - list.length;
         const shownCount = off ? all.length : all.filter(isActive).length;
         const need = needIn(list);
         const note = `${plural(shownCount, 'programme')}${need ? ` · ${need} need${need === 1 ? 's' : ''} a Dean` : ''}${hidden ? ` · ${hidden} inactive hidden` : ''}`;
@@ -220,13 +243,13 @@ function html(state) {
                 ${holdsConfirm(c, all) ? confirmBox() : ''}
                 ${off ? '<p class="term-hint">This college is inactive. Nothing new can be added to it or its programmes until it is made active again.</p>' : ''}
                 ${list.length ? table(list) : empty}
-                ${off ? '' : addRow(c)}
+                ${off || chip ? '' : addRow(c)}
             </div>
         </section>`;
     };
 
     const lostAll = orphansOf(programs, colleges);
-    const lost = showOff ? lostAll : lostAll.filter(isActive);
+    const lost = chip ? lostAll.filter(chipFilter(chip, deans)) : (showOff ? lostAll : lostAll.filter(isActive));
     const orphanCard = lost.length ? `
         <section class="card pm-college" data-pm-card="orphans">
             <div class="card-head"><span class="card-title"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Not in a college yet</span>
@@ -241,22 +264,40 @@ function html(state) {
 
     // Inactive things are counted once: an inactive college, plus the inactive programmes that are not simply inside one.
     const inactiveCount = colleges.filter((c) => !isActive(c)).length + programs.filter((p) => !isActive(p) && !inactiveCollege(colleges, p)).length;
-    const shownColleges = (showOff ? colleges : colleges.filter(isActive)).slice().sort((a, b) => Number(!isActive(a)) - Number(!isActive(b)));
+    const shownColleges = ((showOff || chip === 'inactive') ? colleges : colleges.filter(isActive)).slice().sort((a, b) => Number(!isActive(a)) - Number(!isActive(b)));
     const activeColleges = colleges.filter(isActive).length;
     const summary = `${plural(activeColleges, 'college')} · ${plural(activePrograms.length, 'programme')}`
         + (needDean ? ` · ${needDean} need${needDean === 1 ? 's' : ''} a Dean` : '')
         + (inactiveCount ? ` · ${inactiveCount} inactive` : '');
-    const chips = `<span class="pm-chips"><span class="pm-chip">${esc(plural(activeColleges, 'college'))}</span>`
-        + `<span class="pm-chip on">${esc(plural(activePrograms.length, 'programme'))}</span>`
-        + (needDean ? `<span class="pm-chip warn">${needDean} need${needDean === 1 ? 's' : ''} a Dean</span>` : '')
-        + (inactiveCount ? `<span class="pm-chip off">${inactiveCount} inactive</span>` : '') + '</span>';
+    const chipBtn = (kind, cls, text, tip) => '<button type="button" class="pm-chip ' + cls + '" data-pm="chip" data-chip="' + kind + '" aria-pressed="'
+        + (kind === 'colleges' ? !chip : chip === kind) + '" title="' + esc(tip) + '">' + esc(text) + '</button>';
+    const chips = '<span class="pm-chips">'
+        + chipBtn('colleges', 'plain', plural(activeColleges, 'college'), 'Show everything')
+        + chipBtn('programs', 'on', plural(activePrograms.length, 'programme'), 'Show only the active programmes')
+        + (needDean || chip === 'dean' ? chipBtn('dean', 'warn', needDean + ' need' + (needDean === 1 ? 's' : '') + ' a Dean', 'Show only the programmes that have no Dean yet') : '')
+        + (inactiveCount || chip === 'inactive' ? chipBtn('inactive', 'off', inactiveCount + ' inactive', 'Show only what is inactive') : '') + '</span>';
     const showToggle = inactiveCount && canToggle
         ? `<label class="pm-showoff"><input type="checkbox" data-pm="toggle-inactive"${showOff ? ' checked' : ''}> Show inactive (${inactiveCount})</label>` : '';
 
+    const cards = shownColleges.map(collegeCard).join('');
+    const filterLine = (() => {
+        if (!chip) return '';
+        const n = chip === 'programs' ? activePrograms.length
+            : chip === 'dean' ? programs.filter(chipFilter('dean', deans)).length
+            : inactiveCount;
+        const said = chip === 'programs' ? 'Showing ' + plural(n, 'active programme')
+            : chip === 'dean' ? 'Showing ' + plural(n, 'programme') + (n === 1 ? ' that needs' : ' that need') + ' a Dean'
+            : 'Showing ' + inactiveCount + ' inactive item' + (inactiveCount === 1 ? '' : 's');
+        return '<p class="pm-filter-note" role="status">' + esc(said) + ' · <button type="button" class="btn-link" data-pm="clear-chip">Show all</button>'
+            + (chip === 'dean' && n ? ' · <button type="button" class="btn-link" data-pm="copy-dean">Copy list</button><span class="pm-copied" aria-live="polite"></span>' : '') + '</p>';
+    })();
+    const noMatch = chip && !cards && !orphanCard
+        ? '<p class="dim pm-none pm-nomatch">' + (chip === 'dean' ? 'Nothing here. Every programme has a Dean.' : chip === 'inactive' ? 'Nothing here. Nothing is inactive.' : 'Nothing here. There is no active programme yet.') + '</p>' : '';
     return `
         <div class="pm-summary" aria-label="${esc(summary)}">${chips}${showToggle}</div>
-        ${needDean ? `<p class="term-hint pm-dean-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A programme without a Dean cannot have a curriculum or a schedule yet. Ask the Administrator to create a Department account for it, or add it to a Dean's programmes in Staff management.</p>` : ''}
-        <section class="card" data-pm-card="college">
+        ${filterLine}
+        ${needDean && !chip ? `<p class="term-hint pm-dean-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> A programme without a Dean cannot have a curriculum or a schedule yet. Ask the Administrator to create a Department account for it, or add it to a Dean's programmes in Staff management.</p>` : ''}
+        <section class="card" data-pm-card="college"${chip ? ' hidden' : ''}>
             <div class="card-head"><span class="card-title">Add a college</span><span class="card-note">${plural(activeColleges, 'active college')} on the list</span></div>
             <div class="card-body">
                 <div class="msg pm-msg" role="status"></div>
@@ -279,7 +320,7 @@ function html(state) {
                 <p class="term-hint">A new college gets its own card below, where more programmes can be added.</p>
             </div>
         </section>
-        ${shownColleges.length ? shownColleges.map(collegeCard).join('') : '<p class="dim">No college yet. Add the first one above.</p>'}
+        ${noMatch}${chip ? cards : (shownColleges.length ? cards : '<p class="dim">No college yet. Add the first one above.</p>')}
         ${orphanCard}`;
 }
 
@@ -418,8 +459,9 @@ async function mount(el, { client, onChange = () => {} }) {
         const q = state.confirming;
         if (!q) return;
         const reason = clean(value(card, '.pm-reason'));
-        if (reason.length < 3) return message({ title: 'Please give a reason.', tip: 'Write 3 to 300 characters, so the history says why it was made inactive.' });
+        if (!reasonOk(reason)) return message({ title: 'Please give a reason in words.', tip: 'Write at least 3 letters (up to 300 characters), so the history says why it was made inactive. Numbers or symbols alone are not a reason.' });
         state.showInactive = true;
+        state.chip = null;
         if (q.kind === 'program') {
             const p = state.programs.find((x) => x.id === q.id);
             return save('registrar_set_program_active', { p_id: q.id, p_active: false, p_reason: reason },
@@ -453,6 +495,33 @@ async function mount(el, { client, onChange = () => {} }) {
         const card = b.closest('[data-pm-card]');
         const row = b.closest('tr[data-program], div[data-college]');
         state.card = card?.dataset.pmCard ?? state.card;
+        if (act === 'chip' || act === 'clear-chip') {
+            const kind = act === 'clear-chip' ? 'colleges' : b.dataset.chip;
+            state.chip = (kind === 'colleges' || state.chip === kind) ? null : kind;
+            state.editProgram = state.editCollege = state.confirming = null;
+            draw();
+            el.querySelector('[data-chip="' + (state.chip ?? 'colleges') + '"]')?.focus({ preventScroll: true });
+            return;
+        }
+        if (act === 'copy-dean') {
+            const text = deanListText(state.programs, state.colleges, state.deans);
+            const done = (ok) => { const t = el.querySelector('.pm-copied'); if (t) t.textContent = ok ? ' Copied.' : ' Could not copy. Select the list and copy it by hand.'; };
+            // The old way (a hidden box and "copy") is the back-up for a browser that refuses the clipboard.
+            const oldWay = () => {
+                try {
+                    const box = document.createElement('textarea');
+                    box.value = text; box.setAttribute('readonly', ''); box.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+                    document.body.appendChild(box); box.select();
+                    const ok = document.execCommand('copy');
+                    box.remove();
+                    return ok;
+                } catch (err) { return false; }
+            };
+            try {
+                if (!navigator.clipboard) return done(oldWay());
+                return navigator.clipboard.writeText(text).then(() => done(true), () => done(oldWay()));
+            } catch (err) { return done(oldWay()); }
+        }
         if (act === 'toggle-inactive') { state.showInactive = !!b.checked; return draw(); }
         if (act === 'cancel') { state.editProgram = state.editCollege = state.confirming = null; return draw(); }
         if (act === 'ask-off-program') return askOff('program', Number(row.dataset.program));
@@ -511,5 +580,5 @@ async function mount(el, { client, onChange = () => {} }) {
     if (await load()) draw();
 }
 
-return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap, inCollege, orphansOf, sameCollege, isActive, inactiveCollege };
+return { mount, problem, collegeProblem, say, friendly, html, collegeIdOf, deanMap, inCollege, orphansOf, sameCollege, isActive, inactiveCollege, reasonOk, chipFilter, deanListText, CHIPS };
 }));

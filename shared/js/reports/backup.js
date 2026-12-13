@@ -32,7 +32,7 @@ const PAGE = 500;
 const TABLES = [
     'college', 'program', 'department_staff', 'faculty_staff', 'registrar_staff', 'system_administrator',
     'prospectus', 'subject', 'prerequisite', 'elective_group', 'elective_group_member',
-    'university_student', 'subject_offering', 'academic_record', 'prerequisite_override', 'grade_file', 'grade_file_row',
+    'university_student', 'subject_offering', 'academic_record', 'prerequisite_override', 'student_wish', 'overload_request', 'grade_file', 'grade_file_row',
     'request', 'request_item', 'request_review', 'form_print', 'notification',
     'student_preference', 'advisee_assignment', 'department_program', 'faculty_program', 'registrar_program',
     'expected_student', 'bulk_upload_history', 'system_config', 'student_id_counter',
@@ -40,14 +40,14 @@ const TABLES = [
 ];
 
 /* Tables a backup made earlier does not hold: it is still complete. */
-const ADDED_LATER = { prerequisite_override: 'db/135', college: 'db/137' };
+const ADDED_LATER = { prerequisite_override: 'db/135', college: 'db/137', student_wish: 'db/146', overload_request: 'db/147' };
 
 /* The tables whose numeric key is counted by a sequence (serial or identity), and the column that holds it. Only these get the
    counter fix after a restore: the others use uuid or natural keys, where max() would not even compile. Read from the live schema
    on 19 Nov 2026 (a test checks every name is in TABLES). */
 const SEQUENCES = {
     academic_record: 'id', account_stop_log: 'seq', audit_log: 'id', college: 'id', elective_group: 'id', elective_group_member: 'id',
-    form_print: 'id', grade_file: 'id', grade_file_row: 'id', maintenance_log: 'id', notification: 'id', prerequisite: 'id', prerequisite_override: 'id',
+    form_print: 'id', grade_file: 'id', grade_file_row: 'id', maintenance_log: 'id', notification: 'id', prerequisite: 'id', prerequisite_override: 'id', student_wish: 'id', overload_request: 'id',
     program: 'id', prospectus: 'id', request: 'id', request_item: 'id', request_review: 'id', subject: 'id', subject_offering: 'id',
 };
 
@@ -125,19 +125,19 @@ async function verify(text) {
 
 /* ---- what is inside a file (Admin > Backup > Check a backup file) ---- */
 
-/* The 34 tables in six plain areas, for the chart and the list. */
+/* The 36 tables in six plain areas, for the chart and the list. */
 const AREAS = [
     { key: 'accounts', label: 'Accounts', tables: ['university_student', 'faculty_staff', 'registrar_staff', 'department_staff', 'system_administrator', 'advisee_assignment', 'department_program', 'faculty_program', 'registrar_program'] },
     { key: 'curriculum', label: 'Curriculum', tables: ['college', 'program', 'prospectus', 'subject', 'prerequisite', 'elective_group', 'elective_group_member'] },
     { key: 'schedule', label: 'Schedule', tables: ['subject_offering'] },
     { key: 'grades', label: 'Grades', tables: ['academic_record', 'prerequisite_override', 'grade_file', 'grade_file_row'] },
-    { key: 'requests', label: 'Requests', tables: ['request', 'request_item', 'request_review', 'form_print', 'notification', 'student_preference'] },
+    { key: 'requests', label: 'Requests', tables: ['request', 'request_item', 'request_review', 'form_print', 'notification', 'student_preference', 'student_wish', 'overload_request'] },
     { key: 'settings', label: 'Lists, settings and logs', tables: ['expected_student', 'bulk_upload_history', 'system_config', 'student_id_counter', 'audit_log', 'account_stop_log', 'maintenance_log'] },
 ];
 
 const TABLE_LABELS = {
     college: 'Colleges', program: 'Programmes', department_staff: 'Department staff', faculty_staff: 'Faculty staff', registrar_staff: 'Registrar staff',
-    system_administrator: 'Administrators', prospectus: 'Curricula', subject: 'Subjects', prerequisite: 'Prerequisite rules', prerequisite_override: 'Force unlocks',
+    system_administrator: 'Administrators', prospectus: 'Curricula', subject: 'Subjects', prerequisite: 'Prerequisite rules', prerequisite_override: 'Force unlocks', student_wish: 'Student wishlist requests', overload_request: 'Overload requests',
     elective_group: 'Elective groups', elective_group_member: 'Elective group members', university_student: 'Students',
     subject_offering: 'Scheduled class meetings', academic_record: 'Grade records', grade_file: 'Grade uploads', grade_file_row: 'Grade upload rows',
     request: 'Advising requests', request_item: 'Request subjects', request_review: 'Request reviews', form_print: 'Form prints',

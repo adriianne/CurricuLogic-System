@@ -8,7 +8,7 @@
 //     -> "3 requests waiting · the oldest has waited 5 days."
 //
 //   DashboardSummary.render(container, items, escapeHtml)
-//     items: [{ level: 'full' | 'near' | 'info', title, detail, go: '#requests', label: 'Review' }]
+//     items: [{ level: 'full' | 'near' | 'info', title, detail, go: '#requests', label: 'Review', filter: 'optional name sent with the click' }]
 //
 // A list that did not change is left as it is, so redrawing the page does not replay its entrance.
 
@@ -61,7 +61,7 @@ function itemsHtml(items, esc, { max = 5, okText = 'Nothing needs your attention
         <li class="attention-item level-${esc(level)}" style="--i:${n}">
             <i class="fa-solid ${ICON[level]}" aria-hidden="true"></i>
             <div class="grow"><strong>${esc(i.title)}</strong> <span class="dim">${esc(i.detail ?? '')}</span></div>
-            ${i.go ? `<button type="button" class="btn-small" data-attn-go="${esc(i.go)}">${esc(i.label ?? 'Open')}</button>` : ''}
+            ${i.go ? `<button type="button" class="btn-small" data-attn-go="${esc(i.go)}"${i.filter ? ` data-attn-filter="${esc(i.filter)}"` : ''}>${esc(i.label ?? 'Open')}</button>` : ''}
         </li>`;
     }).join('') + (more > 0 ? `<li class="dim">and ${more} more.</li>` : '');
 }
@@ -74,7 +74,13 @@ function render(container, items, esc, options) {
     container.dataset.sig = html;
     container.innerHTML = html;
     container.querySelectorAll('[data-attn-go]').forEach(btn =>
-        btn.addEventListener('click', () => { window.location.hash = btn.dataset.attnGo; }));
+        btn.addEventListener('click', () => {
+            // A page may listen for this to open its list already filtered (the Registrar's Students list does).
+            if (btn.dataset.attnFilter && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('attn-filter', { detail: btn.dataset.attnFilter }));
+            }
+            window.location.hash = btn.dataset.attnGo;
+        }));
 }
 
 return { sentence, count, ageDays, ordered, itemsHtml, render };

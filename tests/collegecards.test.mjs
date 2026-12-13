@@ -33,7 +33,7 @@ describe('the cards', () => {
     });
     test('each card lists only its own programmes, whatever the case of the college name', () => {
         const card = (id) => out.split(`data-pm-card="c-${id}"`)[1].split('</section>')[0];
-        const codes = (id) => [...card(id).matchAll(/<td class="mono"><strong>([A-Z]+)<\/strong>(?: <span class="pill[^>]*>[^<]*<\/span>)?<\/td>/g)].map((m) => m[1]);
+        const codes = (id) => [...card(id).matchAll(/<td class="mono"><strong class="pm-code">([A-Z]+)<\/strong>(?: <span class="pill[^>]*>[^<]*<\/span>)?<\/td>/g)].map((m) => m[1]);
         assert.deepEqual(codes(1), ['BSIT', 'ACT']);
         assert.deepEqual(codes(2), ['BSN']);
         assert.deepEqual(codes(3), []);
@@ -68,9 +68,9 @@ describe('the cards', () => {
         assert.doesNotMatch(PM.html({ ...base, programs: programs.slice(0, 3) }), /orphans/);
     });
     test('the summary counts colleges, programmes and the ones that need a Dean', () => {
-        assert.match(out, /<span class="pm-chip">3 colleges<\/span><span class="pm-chip on">4 programmes<\/span><span class="pm-chip warn">2 need a Dean<\/span>/);
+        assert.match(out, /<button type="button" class="pm-chip plain"[^>]*>3 colleges<\/button><button type="button" class="pm-chip on"[^>]*>4 programmes<\/button><button type="button" class="pm-chip warn"[^>]*>2 need a Dean<\/button>/);
         const one = PM.html({ ...base, programs: [programs[0]], colleges: [colleges[0]] });
-        assert.match(one, /<span class="pm-chip">1 college<\/span><span class="pm-chip on">1 programme<\/span><\/span>/);
+        assert.match(one, /<button type="button" class="pm-chip plain"[^>]*>1 college<\/button><button type="button" class="pm-chip on"[^>]*>1 programme<\/button><\/span>/);
         assert.doesNotMatch(one, /pm-chip warn|pm-chip off/);
     });
     test('a college with a programme that has no Dean says so in its own card', () => {

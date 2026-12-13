@@ -9,3 +9,8 @@ try {
     if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = t;
 } catch (e) { /* storage blocked: the page opens light */ }
+/* Text size (Profile > Preferences): normal, large or xlarge. Only the CSS rule html[data-textsize] reads it. */
+try {
+    var z = localStorage.getItem('curriculogic-textsize');
+    if (z === 'large' || z === 'xlarge') document.documentElement.dataset.textsize = z;
+} catch (e) { /* storage blocked: normal size */ }

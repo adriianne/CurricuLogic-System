@@ -40,6 +40,9 @@
             <a href="#activity" data-view="activity">
                 <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Activity log
             </a>
+            <a href="#profile" data-view="profile">
+                <i class="fa-solid fa-user" aria-hidden="true"></i> Profile
+            </a>
         </nav>
 
         <p class="side-foot">University of Cebu</p>
@@ -99,6 +102,42 @@
 
             </section>
 
+            <section class="view view-wide" id="view-profile" hidden>
+
+                <div class="page-head">
+                    <h1 class="page-title">Profile</h1>
+                    <p class="page-sub">Your account and your sign-in.</p>
+                </div>
+
+                <section class="card prof-hero">
+                    <div class="prof-avatar" id="prof-avatar" aria-hidden="true">–</div>
+                    <div class="prof-id">
+                        <h2 class="prof-name" id="prof-name"><span class="skeleton"></span></h2>
+                        <p class="prof-sub" id="prof-sub"></p>
+                        <div class="prof-pills">
+                            <span class="pill info"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Super Admin</span>
+                            <span class="pill ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Active</span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="card" style="margin-top: var(--s3);">
+                    <div class="card-head"><span class="card-title">Account details</span></div>
+                    <div class="card-body">
+                        <dl id="details">
+                            <div class="detail"><dt>Name</dt><dd id="d-name"><span class="skeleton"></span></dd></div>
+                            <div class="detail"><dt>Employee ID</dt><dd class="mono" id="d-eid"><span class="skeleton"></span></dd></div>
+                            <div class="detail"><dt>Email</dt><dd class="mono" id="d-email"><span class="skeleton"></span></dd></div>
+                            <div class="detail"><dt>Role</dt><dd>Super Admin</dd></div>
+                        </dl>
+                        <p class="prof-note">Your details were set when the account was created and cannot be changed here. This account manages Administrators only.</p>
+                    </div>
+                </section>
+
+                <div class="sp-host" id="prof-extra"></div>
+
+            </section>
+
         </div>
 
         <footer class="sa-footer">
@@ -121,6 +160,7 @@
 <script src="../../shared/js/accounts/emailrules.js"></script>
 <script src="../../shared/js/app/forcepasswordchange.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/staffprofile.js"></script>
 <script src="../../shared/js/app/superadmin.js"></script>
 <script src="superadmindashboard.js"></script>
 </body>

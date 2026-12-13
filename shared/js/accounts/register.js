@@ -75,6 +75,17 @@ document.querySelectorAll('.path input').forEach((radio) => {
 });
 
 
+/* ---------- what fits the student (db/154): a claim for the Registrar to check, nothing more ---------- */
+
+const SITUATIONS = ['transferee', 'shiftee', 'returnee'];
+const situation = () => { const v = $('situation')?.value ?? ''; return SITUATIONS.includes(v) ? v : ''; };
+const previousProgram = () => String($('previous-program')?.value ?? '').replace(/\s+/g, ' ').trim();
+$('situation')?.addEventListener('change', () => {
+    const wrap = $('previous-wrap');
+    if (wrap) wrap.hidden = situation() !== 'shiftee';
+});
+
+
 /* ---------- password visibility ---------- */
 
 document.querySelectorAll('.toggle-pw').forEach((btn) => {
@@ -157,6 +168,11 @@ function validate() {
     } else {
         if (!$('student-id').value.trim()) return mark('student-id', 'Enter your student ID.');
         if (!studentIdDigits($('student-id').value)) return mark('student-id', 'Student ID is 8 digits, for example 24001187.');
+    }
+
+    // A student who says they shifted names the programme they came from (only a claim; the Registrar confirms it).
+    if (situation() === 'shiftee' && (previousProgram().length < 2 || previousProgram().length > 120)) {
+        return mark('previous-program', 'Name the programme you shifted from (2 to 120 characters).');
     }
 
     const email = CurriculogicEmailRules.clean($('email').value);
@@ -321,6 +337,11 @@ async function handleRegister() {
             record_verified: false,
             declared_path: path,
         };
+        // What the student says fits them (db/154). A claim only: the Registrar confirms it, and it never sets the type or a credit.
+        if (situation()) {
+            row.claimed_type = situation();
+            if (situation() === 'shiftee') row.claimed_previous_program = previousProgram();
+        }
 
         if (path === 'new') {
             row.first_name = CurriculogicNameRules.clean($('first-name').value);

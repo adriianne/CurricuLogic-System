@@ -27,10 +27,36 @@ function renderUser(person, email) {
     $('avatar').textContent = (initials || name[0] || '?').toUpperCase();
     $('user-name').textContent = name;
     $('user-sub').textContent = person.employee_id ? `Super Admin · ${person.employee_id}` : 'Super Admin';
+
+    // The Profile tab says the same thing again, in full.
+    const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+    set('prof-avatar', (initials || name[0] || '?').toUpperCase());
+    set('prof-name', name);
+    set('prof-sub', person.employee_id ? `${person.employee_id} · Super Admin` : 'Super Admin');
+    set('d-name', name);
+    set('d-eid', person.employee_id || '—');
+    set('d-email', person.email || email || '—');
 }
 
-/* two pages: #administrators (default) and #activity */
-const VIEWS = { administrators: 'Administrators', activity: 'Activity log' };
+/* The richer Profile tab: security, preferences, help (shared/js/app/staffprofile.js). The Super Admin has no password form on
+   this page (a forced change at first sign-in is handled by forcepasswordchange.js), so the card leaves that button out. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'superadmin', host: $('prof-extra'), noPassword: true,
+        getUser: () => PROFILE_USER,
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
+/* three pages: #administrators (default), #activity and #profile */
+const VIEWS = { administrators: 'Administrators', activity: 'Activity log', profile: 'Profile' };
 function route() {
     const name = window.location.hash.replace('#', '').split('/')[0];
     const view = name in VIEWS ? name : 'administrators';
@@ -38,6 +64,7 @@ function route() {
     document.querySelectorAll('.side-nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === view));
     $('topbar-title').textContent = VIEWS[view];
     $('shell')?.classList.remove('nav-open');
+    if (view === 'profile') PROFILE_EXTRA?.render();
     window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -58,6 +85,7 @@ $('logout')?.addEventListener('click', async () => {
     if (previewRequested()) {
         document.body.classList.add('is-preview');
         renderUser({ first_name: 'Researcher', last_name: 'One', employee_id: 'SUP-01' }, 'researcher@example.com');
+        startProfileExtras(null);
         route();
         await window.SuperAdmin.mount(root, { client: null, activityEl: $('sa-activity-root') });
         return;
@@ -82,6 +110,7 @@ $('logout')?.addEventListener('click', async () => {
     }
 
     renderUser(me, session.user.email);
+    startProfileExtras(session.user);
     window.CurriculogicForcePassword?.run(supabase, 'admin');
     route();
     await window.SuperAdmin.mount(root, { client: supabase, activityEl: $('sa-activity-root') });

@@ -432,6 +432,18 @@ function curriculumLimits(subjects) {
 }
 
 /*
+ * withExtraUnits(limits, extra)
+ *
+ * An approved unit overload (db/147) raises both limits by the extra units the Dean approved, for the one term it was approved for.
+ * Nothing else about the limits changes. No extra (or none that is a positive whole number) returns the limits as they were.
+ */
+function withExtraUnits(limits, extra) {
+    const n = Math.max(0, Math.floor(Number(extra) || 0));
+    if (!n || !limits || !limits.maxUnits) return limits;
+    return { ...limits, maxUnits: limits.maxUnits + n, maxUnitsGraduating: (limits.maxUnitsGraduating ?? limits.maxUnits) + n };
+}
+
+/*
  * assess(student, records, knowledgeBase, options)
  *
  *   student  - university_student row
@@ -972,6 +984,7 @@ function explain(entry) {
 return {
     assess,
     curriculumLimits,
+    withExtraUnits,
     buildFacts,
     evaluateSubject,
     chainForward,

@@ -50,7 +50,7 @@ describe('what the list shows by default', () => {
         assert.ok(!out.includes('>MIT<') && !out.includes('BSCRIM'));
         assert.ok(!out.includes('data-pm-card="c-3"'));
         assert.match(out, /aria-label="2 colleges · 2 programmes · 2 inactive"/);          // Criminology (college) + MIT; BSCRIM is inside an inactive college
-        assert.match(out, /<span class="pm-chip off">2 inactive<\/span>/);
+        assert.match(out, /<button type="button" class="pm-chip off"[^>]*>2 inactive<\/button>/);
     });
     test('a "Show inactive" box says how many are hidden, and a college card says how many of its programmes are', () => {
         assert.match(out, /<input type="checkbox" data-pm="toggle-inactive"> Show inactive \(2\)/);
@@ -155,14 +155,14 @@ describe('the page logic', () => {
         assert.equal(src.split("p_active: true, p_reason: null }").length - 1, 2);
     });
     test('a reason of fewer than 3 characters is refused before anything is sent', () => {
-        assert.ok(src.includes('if (reason.length < 3) return message('));
+        assert.ok(src.includes('if (!reasonOk(reason)) return message('));
     });
     test('the student count is a head count, read when the question is asked, and a failed read is "unknown", not zero', () => {
         assert.ok(src.includes(".select('*', { count: 'exact', head: true }).in('program_id', ids)"));
         assert.match(src, /return error \? null : \(count \?\? 0\);/);
     });
     test('after making something inactive the inactive ones are shown, so the message and the result stay in sight', () => {
-        assert.match(src, /state\.showInactive = true;\s*if \(q\.kind === 'program'\)/);
+        assert.match(src, /state\.showInactive = true;\s*state\.chip = null;\s*if \(q\.kind === 'program'\)/);
     });
     test('Enter in the reason box confirms and Escape cancels', () => {
         assert.ok(src.includes("ev.target.classList?.contains('pm-reason')"));
@@ -395,9 +395,9 @@ describe('the colours', () => {
     test('the cards have a green or rose edge, and the summary is made of coloured chips', () => {
         assert.match(out.split('data-pm-card="c-1"')[0].slice(-60), /pm-college pm-on/);
         assert.match(out.split('data-pm-card="c-3"')[0].slice(-60), /pm-college pm-off/);
-        assert.match(out, /<span class="pm-chip">2 colleges<\/span>/);
-        assert.match(out, /<span class="pm-chip on">2 programmes<\/span>/);
-        assert.match(out, /<span class="pm-chip off">2 inactive<\/span>/);
+        assert.match(out, /<button type="button" class="pm-chip plain"[^>]*>2 colleges<\/button>/);
+        assert.match(out, /<button type="button" class="pm-chip on"[^>]*>2 programmes<\/button>/);
+        assert.match(out, /<button type="button" class="pm-chip off"[^>]*>2 inactive<\/button>/);
     });
     test('switching off is a rose button and switching on is a green one', () => {
         assert.match(out.split('data-program="1"')[1].split('</tr>')[0], /class="btn-link pm-btn-off" data-pm="ask-off-program"/);

@@ -9,7 +9,8 @@
 //   OffsemSections.nextSectionName(programCode, year, taken)                  -> 'BSIT-1R'
 //   OffsemSections.isOffSem(subject, term)                                    -> true when the subject belongs to another semester
 //   OffsemSections.describeError(error)                                       -> the sentence to show
-//   OffsemSections.mount(container, { supabase, programs, onChange })         draws the panel and wires it
+//   OffsemSections.mount(container, { supabase, programs, onChange })         draws the panel and wires it; the handle has reload() and
+//                                                                             preset({ versionId, subjectId }) to choose what to post
 //
 // Pure apart from mount(). Tested in tests/offsem.test.mjs.
 
@@ -332,8 +333,19 @@ async function mount(container, { supabase, programs, onChange } = {}) {
         if (typeof onChange === 'function') onChange(data);
     });
 
+    /* Choose a curriculum version and a subject from outside (the Student wishlist page sends the subject a student asked for). */
+    async function preset({ versionId, subjectId } = {}) {
+        if (versionId != null && String(st.versionId) !== String(versionId) && st.versions.some((v) => String(v.id) === String(versionId))) {
+            st.versionId = String(versionId); $('version').value = String(versionId); await loadVersion();
+        }
+        if (subjectId != null && st.subjects.some((s) => String(s.id) === String(subjectId))) {
+            $('subject').value = String(subjectId); drawMeetings(); suggestSection(); say('');
+            $('subject').scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        }
+    }
+
     await loadProgram();
-    return { reload: loadProgram };
+    return { reload: loadProgram, preset };
 }
 
 return { validateDraft, nextSectionName, isOffSem, describeError, daysValid, normalizeDays, toMinutes, mount };

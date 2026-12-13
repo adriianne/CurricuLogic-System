@@ -276,7 +276,14 @@
                                     <select id="a-declared-path">
                                         <option value="new">New student (no prior records)</option>
                                         <option value="existing">Existing student (has prior records)</option>
+                                        <option value="transferee">Transferee (from another school)</option>
+                                        <option value="shiftee">Shiftee (from another programme)</option>
                                     </select>
+                                </div>
+                                <div class="field" id="a-previous-program-wrap" hidden>
+                                    <label for="a-previous-program">Shifted from</label>
+                                    <input type="text" id="a-previous-program" maxlength="120" autocomplete="off"
+                                           placeholder="The programme they came from">
                                 </div>
                                 <div class="field field-span-2" id="a-department-wrap">
                                     <label for="a-department">Department / college</label>
@@ -685,6 +692,7 @@
                         Save a copy of the system's data as one file you keep yourself. A backup is made when you press the button:
                         it is not automatic. Automatic daily backups need the paid Supabase plan.
                     </p>
+                    <div class="live-host" id="live-backup"></div>
                 </div>
 
                 <div id="backup-msg" class="msg" role="status"></div>
@@ -754,6 +762,8 @@
                         Who has an account and in what state, when the nightly cleanup ran, and how Cura is doing. Read-only.
                         Failed sign-ins and errors from the platform itself are in the Supabase dashboard (Logs).
                     </p>
+                    <!-- Live updates (shared/js/app/livefresh.js): new entries appear by themselves. -->
+                    <div class="live-host" id="live-logs"></div>
                 </div>
 
                 <div id="logs-msg" class="msg" role="status"></div>
@@ -1071,7 +1081,8 @@
                     </section>
                 </div>
 
-            </section>
+            <div class="sp-host" id="prof-extra"></div>
+</section>
 
         </div>
 
@@ -1104,9 +1115,11 @@
 <script src="../../shared/js/app/termcontrol.js"></script>
 <script src="../../shared/js/app/profilephoto.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/staffprofile.js"></script>
 <script src="../../shared/js/records/systemlogs.js"></script>
 <script src="../../shared/js/reports/reportfile.js"></script>
 <script src="../../shared/js/reports/backup.js"></script>
+<script src="../../shared/js/app/livefresh.js"></script>
 <dialog id="prog-dialog" class="prog-dlg" aria-labelledby="prog-dlg-title">
     <form class="prog-dlg-form" id="prog-dlg-form" novalidate>
         <header class="prog-dlg-head">

@@ -49,9 +49,9 @@ const PREVIEW_REGISTRAR = {
 
 const PREVIEW_STUDENTS = [
     { id: 's1', first_name: 'Althea', last_name: 'Villanueva', student_id: '24001187', program_id: 1, email: 'althea1@gmail.com', year_level: 2, is_approved: true,  record_verified: true,  approval_status: 'approved', declared_path: 'existing', created_at: '2026-08-11T02:00:00Z' },
-    { id: 's2', first_name: 'Marco',  last_name: 'Deveza',     student_id: '2401203', email: 'marco.deveza@uc.edu.ph',     year_level: 2, is_approved: false, record_verified: false, approval_status: 'pending',  declared_path: 'existing', created_at: '2026-08-20T09:15:00Z' },
-    { id: 's3', first_name: 'Janine', last_name: 'Abella',     student_id: null,          email: 'janine.abella@uc.edu.ph',    year_level: null, is_approved: false, record_verified: false, approval_status: 'pending', declared_path: 'new',     created_at: '2026-08-22T14:40:00Z' },
-    { id: 's4', first_name: 'Paulo',  last_name: 'Cabahug',    student_id: '9999999', email: 'paulo.cabahug@uc.edu.ph',    year_level: null, is_approved: false, record_verified: false, approval_status: 'declined', declared_path: 'existing', created_at: '2026-08-18T11:05:00Z', review_note: 'Student ID not found in the official list.' },
+    { id: 's2', student_type: 'transferee', first_name: 'Marco',  last_name: 'Deveza',     student_id: '2401203', email: 'marco.deveza@uc.edu.ph',     year_level: 2, is_approved: false, record_verified: false, approval_status: 'pending',  declared_path: 'existing', created_at: '2026-08-20T09:15:00Z' },
+    { id: 's3', claimed_type: 'shiftee', claimed_previous_program: 'BS Information Systems', first_name: 'Janine', last_name: 'Abella',     student_id: null,          email: 'janine.abella@uc.edu.ph',    year_level: null, is_approved: false, record_verified: false, approval_status: 'pending', declared_path: 'new',     created_at: '2026-08-22T14:40:00Z' },
+    { id: 's4', student_type: 'returnee', first_name: 'Paulo',  last_name: 'Cabahug',    student_id: '9999999', email: 'paulo.cabahug@uc.edu.ph',    year_level: null, is_approved: false, record_verified: false, approval_status: 'declined', declared_path: 'existing', created_at: '2026-08-18T11:05:00Z', review_note: 'Student ID not found in the official list.' },
 ];
 
 const PREVIEW_RECORDS = {
@@ -116,6 +116,8 @@ function showView(name, param) {
     if (title) title.textContent = VIEWS[name];
 
     shell?.classList.remove('nav-open');
+    placeProgramFilter(name);
+    if (name === 'profile') PROFILE_EXTRA?.render();
 
     if (name === 'students') { openStudentList(); loadProgramReport(); }
     if (name === 'student' && param) openStudent(param);
@@ -422,7 +424,7 @@ $('prof-pw-form')?.addEventListener('submit', async (ev) => {
 const SELECT_COLS =
     'id, first_name, last_name, student_id, email, year_level, is_approved, ' +
     'record_verified, approval_status, declared_path, review_note, created_at, ' +
-    'program_id, prospectus_id, user_id, verified_by, verified_at';
+    'program_id, prospectus_id, user_id, verified_by, verified_at, student_type, previous_program, claimed_type, claimed_previous_program';
 
 /* A student needs a prospectus to be assessed against. Admin provisioning
    sets one, but a self-registered student arrives with none, and Faculty
@@ -475,7 +477,8 @@ async function prospectusPatchFor(student) {
 const PENDING_FILTER = 'approval_status.is.null,approval_status.eq.pending';
 const PENDING_LIMIT  = 200;
 
-let COUNTS = { total: 0, pending: 0, approved: 0, declined: 0, verified: 0 };
+let COUNTS = { total: 0, pending: 0, approved: 0, declined: 0, verified: 0, transferee: 0, shiftee: 0, returnee: 0, claims: 0, needsCredits: 0 };
+let NEEDS_CREDITS = [];   // ids of transferees and shiftees with no credited subject yet
 
 function localCounts() {
     return {
@@ -484,12 +487,18 @@ function localCounts() {
         approved: STUDENTS.filter(s => s.approval_status === 'approved').length,
         declined: STUDENTS.filter(s => s.approval_status === 'declined').length,
         verified: STUDENTS.filter(s => s.record_verified).length,
+        transferee: STUDENTS.filter(s => s.student_type === 'transferee').length,
+        shiftee: STUDENTS.filter(s => s.student_type === 'shiftee').length,
+        returnee: STUDENTS.filter(s => s.student_type === 'returnee').length,
+        claims: STUDENTS.filter(s => s.claimed_type).length,
+        // in the preview nobody has a credit yet
+        needsCredits: STUDENTS.filter(s => s.student_type === 'transferee' || s.student_type === 'shiftee').length,
     };
 }
 
 async function loadCounts() {
     if (PREVIEW || !supabase) return localCounts();
-    const head = () => scopeStudents(supabase.from('university_student').select('id', { count: 'exact', head: true }));
+    const head = () => supabase.from('university_student').select('id', { count: 'exact', head: true });
     const [total, pend, appr, decl, ver] = await Promise.all([
         head(),
         head().or(PENDING_FILTER),
@@ -498,7 +507,32 @@ async function loadCounts() {
         head().eq('record_verified', true),
     ]);
     const n = (r) => r.count ?? 0;
-    return { total: n(total), pending: n(pend), approved: n(appr), declined: n(decl), verified: n(ver) };
+    // The students who say or are marked as transferee, shiftee or returnee, and which of them still have no credited subject.
+    const [tr, sh, re, cl] = await Promise.all([
+        head().eq('student_type', 'transferee'), head().eq('student_type', 'shiftee'), head().eq('student_type', 'returnee'),
+        head().not('claimed_type', 'is', null),
+    ]);
+    NEEDS_CREDITS = await loadNeedsCredits();
+    return { total: n(total), pending: n(pend), approved: n(appr), declined: n(decl), verified: n(ver),
+        transferee: n(tr), shiftee: n(sh), returnee: n(re), claims: n(cl), needsCredits: NEEDS_CREDITS.length };
+}
+
+/* Transferees and shiftees with no live credit: the ones the Registrar still has to credit. */
+async function loadNeedsCredits() {
+    try {
+        const { data: typed } = await supabase.from('university_student').select('id').in('student_type', ['transferee', 'shiftee']).limit(1000);
+        const ids = (typed ?? []).map(r => r.id);
+        if (!ids.length) return [];
+        const has = new Set();
+        for (let i = 0; i < ids.length; i += 100) {
+            const { data } = await supabase.from('subject_credit').select('student_id').is('revoked_at', null).in('student_id', ids.slice(i, i + 100));
+            for (const r of data ?? []) has.add(r.student_id);
+        }
+        return ids.filter(id => !has.has(id));
+    } catch (err) {
+        console.warn('credit counts failed:', err.message);
+        return [];
+    }
 }
 
 /* Put students into the cache (newer data wins). */
@@ -538,10 +572,10 @@ async function loadStudents() {
 
     const [counts, res] = await Promise.all([
         loadCounts(),
-        scopeStudents(supabase
+        supabase
             .from('university_student')
             .select(SELECT_COLS)
-            .or(PENDING_FILTER))
+            .or(PENDING_FILTER)
             .order('created_at', { ascending: true })
             .limit(PENDING_LIMIT),
     ]);
@@ -632,6 +666,22 @@ function renderDashboardSummary() {
             go: '#students', label: 'Open students',
         });
     }
+    if (COUNTS.claims > 0) {
+        items.push({
+            level: 'near',
+            title: DS.count(COUNTS.claims, 'student') + ' say' + (COUNTS.claims === 1 ? 's' : '') + ' they are a transferee, shiftee or returnee',
+            detail: 'Check their papers, then confirm it or dismiss it.',
+            go: '#students', label: 'Review', filter: 'claims',
+        });
+    }
+    if (COUNTS.needsCredits > 0) {
+        items.push({
+            level: 'info',
+            title: DS.count(COUNTS.needsCredits, 'transferee or shiftee', 'transferees and shiftees') + ' with no credits yet',
+            detail: 'Until their old subjects are credited they may be recommended subjects they have already passed.',
+            go: '#students', label: 'Credit them', filter: 'needscredits',
+        });
+    }
     if (ADVISING_COUNT > 0) {
         items.push({
             level: 'info',
@@ -645,6 +695,7 @@ function renderDashboardSummary() {
     const covered = coveredProgramIds().map(id => P?.codeOf(id, '')).filter(Boolean);
     setText('hero-eyebrow', ['Registrar', covered.join(', '), P?.collegeOf(REGISTRAR?.program_id, '') || REGISTRAR?.department].filter(Boolean).join(' \u00b7 '));
     setText('hero-line', DS.sentence([
+        COUNTS.claims > 0 && DS.count(COUNTS.claims, 'student') + ' to check',
         unverified > 0 && DS.count(unverified, 'approved student') + ' waiting for grades',
     ], ADVISING_COUNT > 0 ? 'Nothing is waiting for you. ' + DS.count(ADVISING_COUNT, 'approved plan') + ' ready.' : 'Nothing is waiting for you right now.'));
     $('hero-line')?.classList.toggle('is-alert', items.some(i => i.level === 'full'));
@@ -964,6 +1015,15 @@ const recordPill = (s) => s.record_verified
 
 const STUDENT_PAGE_SIZE = 20;
 
+/* A small tag beside the name: the type when it is not Regular, and what the student said when the Registrar has not answered yet. */
+function typeTag(s) {
+    const cap = (t) => ({ transferee: 'Transferee', shiftee: 'Shiftee', returnee: 'Returnee' }[t] ?? '');
+    const out = [];
+    if (s.student_type && s.student_type !== 'regular' && cap(s.student_type)) out.push(`<span class="pill info stu-type">${escapeHtml(cap(s.student_type))}</span>`);
+    if (s.claimed_type && cap(s.claimed_type)) out.push(`<span class="pill waiting stu-type" title="The student's own answer when requesting the account. The Registrar confirms it.">Says: ${escapeHtml(cap(s.claimed_type))}</span>`);
+    return out.join('');
+}
+
 /* The Students list: which page, which filters, and what came back. `seq` makes
    sure a slow answer to an old search never overwrites a newer one. */
 const LIST = { page: 1, filter: 'all', year: 'all', search: '', rows: [], total: 0, loaded: false, seq: 0 };
@@ -976,6 +1036,9 @@ function previewMatches(s) {
     if (LIST.filter === 'pending'    && status !== 'pending')  return false;
     if (LIST.filter === 'declined'   && status !== 'declined') return false;
     if (LIST.filter === 'unverified' && s.record_verified)     return false;
+    if (['transferee', 'shiftee', 'returnee'].includes(LIST.filter) && s.student_type !== LIST.filter) return false;
+    if (LIST.filter === 'claims' && !s.claimed_type) return false;
+    if (LIST.filter === 'needscredits' && !(s.student_type === 'transferee' || s.student_type === 'shiftee')) return false;
     if (LIST.year !== 'all' && String(s.year_level) !== LIST.year) return false;
     const hay = [s.first_name, s.last_name, s.student_id, s.email].filter(Boolean).join(' ').toLowerCase();
     return SL().searchTokens(LIST.search).every(t => hay.includes(t.toLowerCase()));
@@ -996,6 +1059,9 @@ async function fetchStudentPage() {
     if (LIST.filter === 'pending')    q = q.or(PENDING_FILTER);
     if (LIST.filter === 'declined')   q = q.eq('approval_status', 'declined');
     if (LIST.filter === 'unverified') q = q.eq('record_verified', false);
+    if (['transferee', 'shiftee', 'returnee'].includes(LIST.filter)) q = q.eq('student_type', LIST.filter);
+    if (LIST.filter === 'claims')       q = q.not('claimed_type', 'is', null);
+    if (LIST.filter === 'needscredits') q = q.in('id', NEEDS_CREDITS.length ? NEEDS_CREDITS.slice(0, 150) : ['00000000-0000-0000-0000-000000000000']);
     if (LIST.year !== 'all')          q = q.eq('year_level', Number(LIST.year));
     // Every word of the search must match the name, the ID or the e-mail.
     for (const token of SL().searchTokens(LIST.search)) q = q.or(SL().searchClause(token));
@@ -1084,7 +1150,12 @@ function renderStudentChips() {
         ['pending',    'Awaiting review', COUNTS.pending],
         ['declined',   'Declined',        COUNTS.declined],
         ['unverified', 'Waiting for grades', unverified],
-    ].filter(([key, , n]) => !((key === 'pending' || key === 'declined' || key === 'unverified') && n === 0 && LIST.filter !== key));
+        ['claims',       'Needs checking',   COUNTS.claims],
+        ['needscredits', 'Needs credits',    COUNTS.needsCredits],
+        ['transferee',   'Transferees',      COUNTS.transferee],
+        ['shiftee',      'Shiftees',         COUNTS.shiftee],
+        ['returnee',     'Returnees',        COUNTS.returnee],
+    ].filter(([key, , n]) => !(['pending', 'declined', 'unverified', 'claims', 'needscredits', 'transferee', 'shiftee', 'returnee'].includes(key) && n === 0 && LIST.filter !== key));
     // Since db/095 the EDP list approves accounts, so these two chips show only while old requests of that kind exist.
     box.innerHTML = defs.map(([key, label, n]) => `
         <button type="button" class="stu-chip${LIST.filter === key ? ' on' : ''}" data-student-filter="${key}"
@@ -1099,7 +1170,7 @@ function studentRowHtml(s) {
          aria-label="Open ${escapeHtml(fullName(s) || 'student')}">
         <span class="stu-avatar" data-avatar="${escapeHtml(s.id)}">${escapeHtml(initials)}</span>
         <span class="stu-who">
-            <strong>${escapeHtml(fullName(s) || '—')}</strong>
+            <strong>${escapeHtml(fullName(s) || '—')}</strong>${typeTag(s)}
             <span class="stu-meta"><span class="mono">${escapeHtml(s.student_id || 'No ID yet')}</span>
                 · ${escapeHtml(ordinal(s.year_level) || 'Year not set')} · ${escapeHtml(programName(s))}</span>
         </span>
@@ -1296,13 +1367,116 @@ async function openStudent(studentRowId) {
 
     renderStudentHero(s);
     paintDetailPhoto(s, seq);
+    resetStudentTabs(s);
 
     // Everything else arrives on its own, so a slow one never holds up the rest.
     const records = loadStudentRecord(s, seq);
     loadStudentPlan(s, seq);
+    mountCredits(s, seq);
     records.then(list => renderStudentProgress(s, list, seq));
     records.then(list => renderDegreeAudit(s, list, seq));
     loadVerifiedBy(s, seq);
+}
+
+/* The three tabs under a student's summary: Grades, Degree audit, Type & credits. The last one is shown for a transferee, a shiftee or a
+   returnee, and for anyone with a credit or a waiting claim; for everyone else a small button reveals it, so a student wrongly marked
+   Regular can still be fixed. It opens first when something is waiting for the Registrar. */
+const STU_TAB = { id: null, tab: 'grades', revealed: false, chosen: false };
+const TAB_PANELS = { grades: 'panel-grades', audit: 'panel-audit', credits: 'detail-credit-card' };
+
+function selectStudentTab(name, byUser) {
+    if (byUser) STU_TAB.chosen = true;
+    if (name === 'credits' && $('tab-credits')?.hidden) name = 'grades';
+    STU_TAB.tab = name;
+    for (const [key, panelId] of Object.entries(TAB_PANELS)) {
+        const on = key === name;
+        const panel = $(panelId); if (panel) panel.hidden = !on;
+        const btn = $('tab-' + key);
+        if (btn) { btn.setAttribute('aria-selected', on ? 'true' : 'false'); btn.tabIndex = on ? 0 : -1; }
+    }
+}
+
+function resetStudentTabs(s) {
+    STU_TAB.id = s.id; STU_TAB.revealed = false; STU_TAB.chosen = false;
+    if ($('tab-credits')) $('tab-credits').hidden = true;
+    if ($('credits-reveal')) $('credits-reveal').hidden = true;
+    if ($('tab-credits-dot')) $('tab-credits-dot').hidden = true;
+    selectStudentTab('grades', false);
+}
+
+/* Called each time the credits card has (re)loaded. */
+function updateCreditsTab(s, info) {
+    if (STU_TAB.id !== s.id) return;
+    const st = info.student ?? {};
+    const live = (info.credits ?? []).filter(c => !c.revoked_at).length;
+    const type = st.student_type ?? 'regular';
+    const relevant = type !== 'regular' || !!st.claimed_type || live > 0;
+    const needs = !!st.claimed_type || ((type === 'transferee' || type === 'shiftee') && live === 0);
+    const shown = relevant || STU_TAB.revealed;
+    if ($('tab-credits')) $('tab-credits').hidden = !shown;
+    if ($('credits-reveal')) $('credits-reveal').hidden = shown;
+    if ($('tab-credits-dot')) $('tab-credits-dot').hidden = !needs;
+    if (!shown && STU_TAB.tab === 'credits') selectStudentTab('grades', false);
+    else if (needs && !STU_TAB.chosen) selectStudentTab('credits', false);   // something is waiting: open it first
+}
+
+$('detail-tabs')?.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-stu-tab]');
+    if (t) { selectStudentTab(t.dataset.stuTab, true); return; }
+    if (e.target.closest('#credits-reveal')) {
+        STU_TAB.revealed = true;
+        if ($('tab-credits')) $('tab-credits').hidden = false;
+        if ($('credits-reveal')) $('credits-reveal').hidden = true;
+        selectStudentTab('credits', true);
+    }
+});
+$('detail-tabs')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const tabs = [...document.querySelectorAll('#detail-tabs [data-stu-tab]')].filter(b => !b.hidden);
+    const i = tabs.indexOf(document.activeElement); if (i < 0) return;
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus(); selectStudentTab(next.dataset.stuTab, true);
+});
+
+/* The "Student type and credits" card (shared/js/records/credits.js, db/150). After a credit or a revoke the grades, the progress and the
+   degree audit are read again, because a credited subject counts as passed. */
+function mountCredits(s, seq) {
+    const host = $('detail-credit-body');
+    if (!host || !window.CurriculogicCredits) return;
+    host.innerHTML = '';
+    const box = document.createElement('div');
+    host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
+    const C = window.CurriculogicCredits;
+    const api = PREVIEW ? C.memoryApi({ type: s.student_type ?? 'regular', previous: s.previous_program ?? null, claimed: s.claimed_type ?? null, claimedPrevious: s.claimed_previous_program ?? null }) : C.supabaseApi(supabase);
+    // In the preview there is no database: the credits kept in memory are put into the sample grades, so the grade list can be seen changing.
+    const baseRows = PREVIEW ? (PREVIEW_RECORDS[s.id] ?? []).filter(r => r.record_source !== 'credited') : null;
+    C.mount({
+        api,
+        studentId: s.id,
+        container: box,
+        onReady: (info) => updateCreditsTab(s, info),
+        // After a move to another programme the whole student page is read again: the programme, the curriculum and the grades have changed.
+        onMoved: async () => {
+            if (seq !== DETAIL_SEQ) return;
+            if (!PREVIEW) { await fetchStudentById(s.id); openStudent(s.id); return; }
+            renderStudentHero({ ...s, program_id: 2 });
+        },
+        onChange: () => {
+            if (seq !== DETAIL_SEQ) return;
+            // The type, a confirmed claim or a new credit changes the tag, the filters and the dashboard.
+            if (!PREVIEW) fetchStudentById(s.id).then(() => { renderStudentHero(s); return refreshAfterChange(); });
+            if (PREVIEW) {
+                PREVIEW_RECORDS[s.id] = [...baseRows, ...api.state.credits.filter(c => !c.revoked_at).map(c => {
+                    const sub = api.state.subjects.find(x => x.id === c.subject_id) ?? {};
+                    return { id: 'c' + c.id, subject_id: 900 + c.subject_id, grade: 'CRD', grade_points: c.grade_number, status: 'PASSED', record_source: 'credited',
+                        taken_term: null, taken_year: null, subject: { code: sub.code, title: sub.title, units: sub.units } };
+                })];
+            }
+            const again = loadStudentRecord(s, seq);
+            again.then(list => renderStudentProgress(s, list, seq));
+            again.then(list => renderDegreeAudit(s, list, seq));
+        },
+    });
 }
 
 function renderStudentHero(s) {
@@ -1315,7 +1489,7 @@ function renderStudentHero(s) {
         `${s.student_id || 'No ID yet'} · ${ordinal(s.year_level) || 'Year not set'} · ${programName(s)}`);
     $('detail-pills').innerHTML =
         `${statusPill(s)}${(s.approval_status ?? 'pending') === 'approved' ? recordPill(s) : ''}
-         <span class="pill info">${s.declared_path === 'new' ? 'New student' : 'Existing record'}</span>`;
+         <span class="pill info">${s.declared_path === 'new' ? 'New student' : 'Existing record'}</span>${typeTag(s)}`;
 
     renderStudentDetails(s, null);
 
@@ -1460,7 +1634,7 @@ async function loadStudentRecord(s, seq) {
     } else {
         const { data, error } = await supabase
             .from('academic_record')
-            .select('id, subject_id, grade, grade_points, status, taken_term, taken_year, subject:subject_id (code, title, units)')
+            .select('id, subject_id, grade, grade_points, status, record_source, taken_term, taken_year, subject:subject_id (code, title, units)')
             .eq('student_id', s.id)
             .order('taken_year', { ascending: true })
             .order('taken_term', { ascending: true });
@@ -1520,7 +1694,7 @@ async function loadStudentRecord(s, seq) {
                         </tr>
                     </thead>
                     <tbody>${g.rows.map((r) => {
-                        const [chipClass, chipText] = RG.chipFor(r.status);
+                        const [chipClass, chipText] = RG.chipFor(r.status, r);
                         const shown = r.status === 'DROPPED' ? null : RG.pick([r]);
                         return `
                         <tr>
@@ -1735,13 +1909,7 @@ function paintProgramField() {
             : (PREVIEW ? 'BSIT — BS Information Technology' : 'No programme assigned');
     field.title = codes.length > 1 ? names.map((n, i) => `${codes[i]} — ${n}`).join('\n') : field.value;
 
-    // The same programmes on the Profile page.
-    setText('d-program', codes.length > 1 ? names.map((n, i) => `${codes[i]} — ${n}`).join('; ') : field.value);
-    const pill = $('prof-program-pill');
-    if (pill) {
-        pill.textContent = codes.length ? codes.join(', ') : (PREVIEW ? 'BSIT' : '');
-        pill.hidden = !pill.textContent;
-    }
+    // The programmes are listed on the Profile tab by its own "Your programmes and colleges" card (staffprofile.js).
     refreshProgramSwitch();
 }
 
@@ -1819,6 +1987,8 @@ $('student-search')?.addEventListener('input', (e) => {
         loadStudentList();
     }, 250);
 });
+// "Review" and "Credit them" on the dashboard open the Students list already filtered.
+window.addEventListener('attn-filter', (e) => { LIST.filter = String(e.detail || 'all'); LIST.page = 1; });
 $('student-year')?.addEventListener('change', (e) => {
     LIST.year = e.target.value;
     LIST.page = 1;
@@ -1898,7 +2068,17 @@ function planFacts(req) {
     };
 }
 
-/* The header switch: shown only when the Registrar covers more than one programme. Choosing a programme re-scopes the
+/* The programme filter lives in the Students and Prospectus tabs only (not in the top bar): the box moves into the slot of
+   the tab that is open, and is hidden on every other tab. */
+function placeProgramFilter(view) {
+    const box = document.getElementById('prog-filter');
+    if (!box) return;
+    const slot = view === 'students' ? document.getElementById('prog-slot-students')
+        : view === 'prospectus' ? document.getElementById('prog-slot-prospectus') : null;
+    if (slot) { slot.appendChild(box); box.hidden = false; } else box.hidden = true;
+}
+
+/* The programme filter: shown only when the Registrar covers more than one programme. Choosing a programme re-scopes the
    page. */
 function refreshProgramSwitch() {
     const P = window.CurriculogicPrograms;
@@ -1915,13 +2095,11 @@ function refreshProgramSwitch() {
     })));
 }
 
-/* A new choice: fresh numbers, the student list from page 1, the plans list filtered again. */
+/* A new choice: the student list from page 1, the programme report, the prospectus. Only the Students and Prospectus tabs
+   have the filter; the Dashboard and Approved plans always show every programme this Registrar covers. */
 async function applyProgramScope() {
-    await loadStudents();
     if (LIST.loaded) { LIST.page = 1; loadStudentList(); }
-    await loadAdvisingCount();
-    ADV_PAGE = 1;
-    renderAdvisingList();
+    if (parseHash().name === 'students') loadProgramReport();
     if (parseHash().name === 'prospectus') loadProspectus();   // any other visit rebuilds it for the new choice
 }
 
@@ -1934,7 +2112,6 @@ function filteredPlans() {
 
     const list = ADV_PLANS.filter((r) => {
         if (termSel !== 'all' && planTermKey(r) !== termSel) return false;
-        if (PROGRAM_SCOPE !== 'all' && Number(r.student?.program_id) !== PROGRAM_SCOPE) return false;
         if (statusSel === 'approved' && r.status !== 'approved') return false;
         if (statusSel === 'partial' && r.status !== 'partially_approved') return false;
         if (refId !== null) return Number(r.id) === refId;
@@ -2001,8 +2178,8 @@ function renderAdvisingList() {
     if (!queue) return;
 
     const list = filteredPlans();
-    // The totals follow the programme switch, like the list does: "1 of 1" for a programme with one plan, not "of 16".
-    const inScope = PROGRAM_SCOPE === 'all' ? ADV_PLANS : ADV_PLANS.filter(r => Number(r.student?.program_id) === PROGRAM_SCOPE);
+    // Approved plans cover every programme this Registrar covers; the programme filter belongs to Students and Prospectus.
+    const inScope = ADV_PLANS;
     const partial = inScope.filter(r => r.status === 'partially_approved').length;
     if (countEl) {
         countEl.textContent = inScope.length
@@ -2206,10 +2383,11 @@ async function loadAdvisingDetail(requestId) {
     if (actionsEl) actionsEl.innerHTML = '';
     if ($('adv-detail-foot')) $('adv-detail-foot').innerHTML = '';
 
-    const { data: req, error } = await supabase
+    // overload_units (db/147): the plan uses extra units the Dean approved. Asked without it before db/147 is applied.
+    const { data: req, error } = await window.Overload.withLabel((label) => supabase
         .from('request')
         .select(`
-            id, status, registrar_status, requested_term, requested_year, created_at,
+            id, status, registrar_status, requested_term, requested_year, created_at, ${label}
             student:student_id (id, first_name, last_name, student_id, year_level),
             request_item (
                 id, status, remarks, offering_id, subject_id,
@@ -2218,7 +2396,7 @@ async function loadAdvisingDetail(requestId) {
             )
         `)
         .eq('id', requestId)
-        .maybeSingle();
+        .maybeSingle());
 
     if (error || !req) {
         console.warn('loadAdvisingDetail failed:', error?.message);
@@ -2250,6 +2428,7 @@ async function loadAdvisingDetail(requestId) {
     if (countEl) {
         countEl.textContent =
             `${items.length} subject${items.length === 1 ? '' : 's'} · ${units} units`;
+        if (window.Overload?.pill(req)) countEl.insertAdjacentHTML('beforeend', ' ' + window.Overload.pill(req));
     }
 
     // The status line is on the left of a bar under the subjects, the print button on the right
@@ -2349,10 +2528,9 @@ async function loadAdvisingCount() {
     // With one programme chosen, count only plans whose student is in it (an inner join on the student).
     let countQuery = supabase
         .from('request')
-        .select(PROGRAM_SCOPE === 'all' ? 'id' : 'id, student:student_id!inner(program_id)', { count: 'exact', head: true })
+        .select('id', { count: 'exact', head: true })
         .in('status', ['approved', 'partially_approved'])
         .or('registrar_status.is.null,registrar_status.neq.rejected');
-    if (PROGRAM_SCOPE !== 'all') countQuery = countQuery.eq('student.program_id', PROGRAM_SCOPE);
     const { count, error } = await countQuery;
 
     if (error) {
@@ -2499,6 +2677,25 @@ async function startOnboarding() {
 
 /* boot */
 
+/* The richer Profile tab: tasks, programmes, security, preferences, help (shared/js/app/staffprofile.js). It is drawn each time
+   the Profile tab opens, from what this page already knows. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'registrar', host: $('prof-extra'),
+        getUser: () => PROFILE_USER,
+        getProgrammes: () => { const P = window.CurriculogicPrograms; const list = coveredProgramIds().map(id => ({ code: P?.codeOf(id, ''), name: P?.nameOf(id, ''), college: P?.collegeOf(id, '') })).filter(p => p.code); return list.length || !PREVIEW ? list : [{ code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' }]; },
+        tour: () => ONBOARDING?.start(),
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
 (async function init() {
 
     if (previewRequested()) {
@@ -2507,6 +2704,7 @@ async function startOnboarding() {
         REGISTRAR_ID = PREVIEW_REGISTRAR.id;
         document.body.classList.add('is-preview');
         renderProfile(REGISTRAR, PREVIEW_REGISTRAR.email);
+        startProfileExtras(null);
         renderNotice(REGISTRAR);
         paintProgramField();
         await loadStudents();
@@ -2562,6 +2760,7 @@ async function startOnboarding() {
     REGISTRAR_ID = staff?.id ?? null;
 
     renderProfile(staff, session.user.email);
+    startProfileExtras(session.user);
     renderNotice(staff);
     window.CurriculogicForcePassword?.run(supabase, 'registrar');
 

@@ -11,11 +11,11 @@ starts (`BACKUP_DATA_READ`) and one when it finishes (`EXPORT_REPORT`, report `b
 It is a **manual** backup. Automatic daily backups need the paid Supabase plan (Database → Backups). Make a backup before anything risky:
 a data reset, a large upload, a schema change.
 
-### What is in it (34 tables, with prerequisite_override from db/135 and college from db/137)
+### What is in it (36 tables, with prerequisite_override from db/135, college from db/137, student_wish from db/146 and overload_request from db/147)
 
 Accounts and profiles (students, faculty, registrar, department, administrators), programmes and the staff-programme links, curricula
 (prospectus, subjects, prerequisites, electives), the schedule (offerings), grades and grade uploads, advising requests and their items
-and reviews, notifications, preferences, the EDP student list, upload history, settings, the student ID counter, and the audit log.
+and reviews, the student wishlist and overload requests, notifications, preferences, the EDP student list, upload history, settings, the student ID counter, and the audit log.
 
 ### What is NOT in it, and why
 

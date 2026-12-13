@@ -28,7 +28,8 @@ describe('the choice', () => {
     });
     test('the button says what is chosen', () => {
         assert.equal(PS.labelFor('all', options), 'All programmes (2)');
-        assert.equal(PS.labelFor(7, options), 'BSIT');
+        assert.equal(PS.labelFor(7, options), 'BS Information Technology');     // the full name, not the code
+        assert.equal(PS.labelFor(7, [{ id: 7, code: 'BSIT' }]), 'BSIT');         // no name on file: the code is better than nothing
         assert.equal(PS.labelFor(99, options), 'All programmes (2)');
     });
 });
@@ -51,6 +52,11 @@ describe('the control', () => {
         assert.match(src, /sessionStorage/);
         assert.match(src, /catch \(e\)/);
     });
+    test('the list shows each programme by its full name, not its code', () => {
+        assert.match(src, /'<span class="pswitch-title">' \+ esc\(name \|\| code\) \+ '<\/span>'/);
+        assert.doesNotMatch(src, /pswitch-code/);
+        assert.match(read('shared/css/dashboard.css'), /\.pswitch-title \{ flex: 1; min-width: 0; white-space: normal;/);
+    });
     test('touches no database', () => {
         assert.doesNotMatch(src, /supabase/);
     });
@@ -64,6 +70,7 @@ describe('the pages', () => {
             assert.match(html, /programswitch\.js/);
             assert.match(js, /CurriculogicProgramSwitch\.create\(\{\s*wrap: document\.getElementById\('topbar-program-wrap'\)/);
         });
+        if (page === 'registrar') continue;   // the Registrar page is tested below: its filter lives in Students and Prospectus
         test(`${page}: the choice filters student counts, the list and recent students`, () => {
             assert.match(js, /const scopeStudents = \(q\) => \(PROGRAM_SCOPE === 'all' \? q : q\.eq\('program_id', PROGRAM_SCOPE\)\)/);
             assert.match(js, /scopeStudents\(supabase\.from\('university_student'\)\.select\('id', \{ count: 'exact', head: true \}\)\)/);
@@ -84,9 +91,30 @@ describe('the pages', () => {
         assert.match(js, /\.filter\(inScope\);/);
         assert.match(js, /student:student_id \(id, first_name, last_name, student_id, year_level, program_id\)/);
     });
-    test('registrar: the approved plans list is filtered by the chosen programme', () => {
+    test('registrar: the programme filter is in the Students and Prospectus tabs, not in the top bar', () => {
+        const html = read('features/registrar/registrardashboard.html');
+        const top = html.slice(html.indexOf('<header class="topbar">'), html.indexOf('</header>'));
+        assert.doesNotMatch(top, /topbar-program-wrap/);
+        assert.match(html, /id="prog-slot-students"[\s\S]*id="prog-filter"[\s\S]*id="topbar-program-wrap"/);
+        assert.match(html, /id="prog-slot-prospectus"/);
         const js = read('features/registrar/registrardashboard.js');
-        assert.match(js, /PROGRAM_SCOPE !== 'all' && Number\(r\.student\?\.program_id\) !== PROGRAM_SCOPE\) return false/);
+        assert.match(js, /function placeProgramFilter\(view\)/);
+        assert.match(js, /placeProgramFilter\(name\);/);
+        assert.match(js, /view === 'students' \? document\.getElementById\('prog-slot-students'\)/);
+        assert.match(js, /view === 'prospectus' \? document\.getElementById\('prog-slot-prospectus'\)/);
+    });
+    test('registrar: the filter scopes the student list, the programme report and the prospectus', () => {
+        const js = read('features/registrar/registrardashboard.js');
+        assert.match(js, /let q = scopeStudents\(supabase\.from\('university_student'\)\.select\(SELECT_COLS, \{ count: 'exact' \}\)\)/);
+        assert.match(js, /programId: PROGRAM_SCOPE === 'all' \? null : PROGRAM_SCOPE/);
+        assert.match(js, /async function applyProgramScope\(\) \{\s*if \(LIST\.loaded\) \{ LIST\.page = 1; loadStudentList\(\); \}/);
+    });
+    test('registrar: the Dashboard numbers, the pending queue and Approved plans do not follow the filter', () => {
+        const js = read('features/registrar/registrardashboard.js');
+        assert.match(js, /const head = \(\) => supabase\.from\('university_student'\)\.select\('id', \{ count: 'exact', head: true \}\);/);
+        assert.doesNotMatch(js, /PROGRAM_SCOPE !== 'all' && Number\(r\.student/);
+        assert.doesNotMatch(js, /student:student_id!inner\(program_id\)/);
+        assert.match(js, /const inScope = ADV_PLANS;/);
     });
     test('the old in-page programme filter is gone', () => {
         assert.doesNotMatch(read('features/registrar/registrardashboard.html'), /id="adv-program"/);

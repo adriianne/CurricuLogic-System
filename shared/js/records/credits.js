@@ -1,0 +1,866 @@
+// credits.js
+// The Registrar's "Student type and credits" card (db/150): set a student's type (regular, transferee, returnee, shiftee), credit a subject the
+// student passed somewhere else, and take a credit back. A credited subject counts as passed ("CRD" in the grade lists).
+//
+//   const ui = CurriculogicCredits.mount({ api: CurriculogicCredits.supabaseApi(supabase), studentId, container, onChange });
+//   ui.reload();
+//   Add  role: 'dept'  for the Dean's view: the list of credits only, with "Ask the Registrar to revoke" (db/150 dept_request_credit_revoke).
+//   Only the Registrar adds or takes back a credit.
+//   Transferee transcript (db/152): "Upload a transcript" reads a CSV or Excel file of old subjects and credits the ones the Registrar confirms.
+//   Shiftees (db/151): "Move to another programme" and the old programme's passed subjects, each with "Carry over" that fills the credit form.
+//
+// The screen only talks to an `api` object, so the same screen runs on the live database (supabaseApi), in a preview and in tests (memoryApi).
+// The rules below mirror the database functions, which are the real guard; this just saves a round trip and gives clear messages.
+//
+// Pure helpers (validateCredit, validateType, creditLine, typeLabel) are unit-tested.
+
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) module.exports = factory();
+    else root.CurriculogicCredits = factory();
+}(typeof self !== 'undefined' ? self : this, function () {
+'use strict';
+
+const TYPES = [
+    ['regular', 'Regular'],
+    ['transferee', 'Transferee'],
+    ['returnee', 'Returnee'],
+    ['shiftee', 'Shiftee'],
+];
+const typeLabel = (t) => (TYPES.find(x => x[0] === t) ?? [null, 'Regular'])[1];
+
+const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const letters = (s) => (String(s ?? '').match(/[A-Za-zÀ-ɏ]/g) ?? []).length;
+const between = (s, lo, hi) => s.length >= lo && s.length <= hi;
+const inWords = (s) => between(s, 5, 300) && letters(s) >= 3;
+
+/* The form for crediting one subject. Returns '' when it is fine, otherwise the message to show. */
+function validateCredit(f) {
+    const kind = String(f.kind ?? '');
+    if (kind !== 'school' && kind !== 'programme') return 'Say whether it comes from another school or another programme.';
+    if (!between(squash(f.origin), 2, 120)) return 'Give the school or programme it comes from (2 to 120 characters).';
+    if (!between(squash(f.oldCode), 1, 30)) return 'Give the old subject code (up to 30 characters).';
+    if (!between(squash(f.oldTitle), 2, 150)) return 'Give the old subject title (2 to 150 characters).';
+    const num = String(f.number ?? '').trim();
+    if (num !== '') {
+        const n = Number(num);
+        if (!Number.isFinite(n) || n < 1 || n > 5) return 'The number must be between 1.00 and 5.00, or left empty.';
+    }
+    if (!f.subjectId) return 'Choose the subject of this curriculum that it counts for.';
+    if (!inWords(squash(f.reason))) return 'Give the reason, in words (5 to 300 characters).';
+    return '';
+}
+
+/* The type form. A shiftee must name the programme they came from. */
+function validateType(type, previous, reason, reasonRequired) {
+    if (!TYPES.some(t => t[0] === type)) return 'Choose a student type.';
+    if (reasonRequired && !inWords(squash(reason))) return 'Give the reason for changing the type, in words (5 to 300 characters).';
+    const prev = squash(previous);
+    if (type === 'shiftee' && !between(prev, 2, 120)) return 'Name the programme the student shifted from (2 to 120 characters).';
+    if (type === 'shiftee' && prev === '') return 'Name the programme the student shifted from.';
+    if (reason != null && squash(reason) !== '' && !inWords(squash(reason))) return 'The reason must be 5 to 300 characters, in words.';
+    return '';
+}
+
+/* The move form: a curriculum to move to and a reason in words. */
+function validateMove(prospectusId, reason) {
+    if (!prospectusId) return 'Choose the programme the student moves to.';
+    if (!inWords(squash(reason))) return 'Give the reason, in words (5 to 300 characters).';
+    return '';
+}
+
+/* "CRD 1.75" or "CRD". */
+const gradeOf = (c) => (c.grade_number != null && c.grade_number !== '' ? `CRD ${Number(c.grade_number).toFixed(2)}` : 'CRD');
+
+/* One line for a credit: "CS 101 Intro to Computing, from Test College (ZZ 101)". */
+function creditLine(c) {
+    const s = c.subject ?? {};
+    return `${s.code ?? ''} ${s.title ?? ''}, from ${c.origin_name} (${c.old_code})`.trim();
+}
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const when = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+};
+
+
+/* ---------------------------------------------------------------------------------------------- a transcript file (db/152)
+
+   A transferee's grades are not uploaded as grades: each line becomes a CREDIT (CRD) for a subject of this curriculum. The file lists the old
+   subjects: a code, a descriptive title, a grade (optional) and, if the Registrar already knows it, the code it counts for here. */
+
+const MAX_BULK = 80;
+const PASS_MAX = 3;   // the school's pass mark: 1.00 to 3.00
+
+/* One grade cell. 'pass' with a number (1.00 to 3.00), 'pass' with no number (blank, P, Passed, CRD), 'fail' (above 3.00 up to 5.00, F, INC, DRP, W),
+   or 'bad' (a number outside the 1.00 to 5.00 scale, such as a percentage, or text it does not know). */
+function parseGrade(raw) {
+    const t = squash(raw);
+    if (t === '') return { state: 'pass', number: null, note: '' };
+    const n = Number(t.replace(',', '.'));
+    if (Number.isFinite(n)) {
+        if (n >= 1 && n <= PASS_MAX) return { state: 'pass', number: Math.round(n * 100) / 100, note: '' };
+        if (n > PASS_MAX && n <= 5) return { state: 'fail', number: null, note: 'Not a passing grade (' + t + ')' };
+        return { state: 'bad', number: null, note: 'The grade ' + t + ' is not on the 1.00 to 5.00 scale. Leave it empty to credit it as CRD.' };
+    }
+    if (/^(p|pass|passed|crd|cr|credited|s|satisfactory)$/i.test(t)) return { state: 'pass', number: null, note: '' };
+    if (/^(f|failed|fail|inc|incomplete|drp|dropped|w|withdrawn|ng|nc)$/i.test(t)) return { state: 'fail', number: null, note: 'Not a passing grade (' + t + ')' };
+    return { state: 'bad', number: null, note: 'The grade "' + t + '" is not understood.' };
+}
+
+/* Comma, semicolon or tab separated text, with "quoted, values". */
+function parseCsv(text) {
+    const src = String(text ?? '').replace(/^\uFEFF/, '');
+    const head = src.split(/\r?\n/, 1)[0] ?? '';
+    const delim = [',', ';', '\t'].map(d => [d, head.split(d).length - 1]).sort((a, b) => b[1] - a[1])[0][0];
+    const rows = []; let row = []; let cell = ''; let q = false;
+    for (let i = 0; i < src.length; i++) {
+        const ch = src[i];
+        if (q) {
+            if (ch === '"' && src[i + 1] === '"') { cell += '"'; i++; }
+            else if (ch === '"') q = false;
+            else cell += ch;
+        } else if (ch === '"') q = true;
+        else if (ch === delim) { row.push(cell); cell = ''; }
+        else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && src[i + 1] === '\n') i++;
+            row.push(cell); cell = ''; rows.push(row); row = [];
+        } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+}
+
+/* A table of cells (first row may be a header) into credit lines. Each line: { line, code, title, ucCode, gradeText, number, state, note }. */
+function readCreditTable(table) {
+    const rows = (table ?? []).map(r => (r ?? []).map(c => String(c ?? '')));
+    const norm = (v) => squash(v).toLowerCase();
+    const first = rows[0] ?? [];
+    const looksHeader = first.some(c => /title|descriptive|description|grade|rating/.test(norm(c)))
+        || (first.filter(c => /code|subject|course/.test(norm(c))).length >= 1 && !first.some(c => /^\d+([.,]\d+)?$/.test(squash(c))));
+    let col = { code: 0, title: 1, grade: 2, uc: -1 };
+    let start = 0;
+    if (looksHeader) {
+        const find = (re, skip) => first.findIndex((c, i) => !skip.includes(i) && re.test(norm(c)));
+        const uc = find(/equivalent|counts?\s*for|credited as|uc code|our code|new code|curriculum code/, []);
+        const title = find(/title|descriptive|description|course name|subject name|^subject$|^course$/, [uc]);
+        const code = find(/code|number|course no|subject no|^no\.?$/, [uc, title]);
+        const grade = find(/grade|rating|final|mark|rate/, [uc, title, code]);
+        col = { code: code >= 0 ? code : 0, title: title >= 0 ? title : 1, grade, uc };
+        start = 1;
+    }
+    const out = [];
+    rows.slice(start).forEach((r, i) => {
+        if (r.every(c => squash(c) === '')) return;
+        const code = squash(r[col.code]); const title = squash(r[col.title]);
+        const gradeText = col.grade >= 0 ? squash(r[col.grade]) : '';
+        const g = parseGrade(gradeText);
+        let state = g.state; let note = g.note;
+        if (!between(code, 1, 30)) { state = 'bad'; note = 'The code must be 1 to 30 characters.'; }
+        else if (!between(title, 2, 150)) { state = 'bad'; note = 'The title must be 2 to 150 characters.'; }
+        out.push({ line: i + 1 + start, code, title, ucCode: col.uc >= 0 ? squash(r[col.uc]) : '', gradeText, number: g.number, state, note });
+    });
+    return out;
+}
+
+/* Which subject of the curriculum a line should count for, or null when a person has to choose.
+   The code written in the file wins; otherwise a remembered pairing or the same title, but only when it is clearly the best. */
+function autoPick(matches, ucCode, subjects) {
+    const code = squash(ucCode).toUpperCase().replace(/\s+/g, '');
+    if (code) {
+        const hit = (subjects ?? []).find(s => String(s.code).toUpperCase().replace(/\s+/g, '') === code);
+        if (hit) return { id: hit.id, why: 'From the file' };
+    }
+    const m = [...(matches ?? [])].sort((a, b) => b.score - a.score);
+    if (m.length && m[0].score >= 60 && (m.length === 1 || m[0].score > m[1].score)) return { id: m[0].subject_id, why: m[0].why };
+    return null;
+}
+
+async function readFileTable(file) {
+    const name = String(file?.name ?? '').toLowerCase();
+    const buf = await file.arrayBuffer();
+    if (/\.xlsx?$/.test(name)) {
+        const X = (typeof XLSX !== 'undefined' ? XLSX : null) ?? (typeof globalThis !== 'undefined' ? globalThis.XLSX : null);
+        if (!X) throw new Error('This page cannot read Excel files. Save the file as CSV and try again.');
+        const wb = X.read(buf, { type: 'array' });
+        return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+    }
+    return parseCsv(new TextDecoder('utf-8').decode(buf));
+}
+
+/* ---------------------------------------------------------------------------------------------- the database
+
+   Each method resolves with plain data or throws an Error whose message is fit to show. */
+function supabaseApi(sb) {
+    const need = ({ data, error }) => { if (error) throw new Error(error.message || 'Something went wrong.'); return data; };
+    return {
+        async getStudent(id) {
+            return need(await sb.from('university_student')
+                .select('id, student_type, previous_program, claimed_type, claimed_previous_program, declared_path, prospectus_id, program_id').eq('id', id).maybeSingle());
+        },
+        async listCredits(id) {
+            return need(await sb.from('subject_credit')
+                .select('id, subject_id, origin_kind, origin_name, old_code, old_title, grade_number, reason, credited_at, revoked_at, revoke_reason, subject:subject_id (code, title, units)')
+                .eq('student_id', id).order('credited_at', { ascending: false })) ?? [];
+        },
+        /* Active subjects of the student's curriculum that the student has not passed yet. */
+        async listSubjects(id, prospectusId) {
+            if (!prospectusId) return [];
+            const [subs, passed] = await Promise.all([
+                sb.from('subject').select('id, code, title, units, year_level, term').eq('prospectus_id', prospectusId).eq('is_active', true)
+                    .order('year_level').order('term').order('code'),
+                sb.from('academic_record').select('subject_id').eq('student_id', id).eq('status', 'PASSED'),
+            ]);
+            const done = new Set((need(passed) ?? []).map(r => r.subject_id));
+            return (need(subs) ?? []).filter(s => !done.has(s.id));
+        },
+        async suggest(id, code, title) {
+            return need(await sb.rpc('suggest_credit_matches', { p_student: id, p_old_code: code, p_old_title: title })) ?? [];
+        },
+        async credit(a) {
+            return need(await sb.rpc('registrar_credit_subject', {
+                p_student: a.studentId, p_subject_id: a.subjectId, p_origin_kind: a.kind, p_origin_name: a.origin,
+                p_old_code: a.oldCode, p_old_title: a.oldTitle, p_number: a.number === '' || a.number == null ? null : Number(a.number),
+                p_reason: a.reason, p_remember: true, p_old_subject_id: a.oldSubjectId ?? null,
+            }));
+        },
+        async revoke(creditId, reason) { return need(await sb.rpc('registrar_revoke_credit', { p_credit_id: creditId, p_reason: reason })); },
+        async askRevoke(creditId, note) { return need(await sb.rpc('dept_request_credit_revoke', { p_credit_id: creditId, p_note: note })); },
+        async setType(id, type, previous, reason) {
+            return need(await sb.rpc('registrar_set_student_type', {
+                p_student: id, p_type: type, p_previous_program: previous || null, p_reason: reason || null }));
+        },
+        async countOnCurriculum(prospectusId) {
+            if (!prospectusId) return null;
+            return need(await sb.rpc('curriculum_student_count', { p_prospectus: prospectusId }));
+        },
+        /* db/154: the student's own answer when requesting the account */
+        async resolveClaim(id, accept, previous, reason) {
+            return need(await sb.rpc('registrar_resolve_claim', { p_student: id, p_accept: accept, p_previous_program: previous || null, p_reason: reason || null }));
+        },
+        /* db/152 */
+        async creditMany(a) {
+            return need(await sb.rpc('registrar_credit_many', { p_student: a.studentId, p_origin_kind: a.kind, p_origin_name: a.origin, p_reason: a.reason, p_items: a.items }));
+        },
+        /* db/151 */
+        async listMoveTargets(id) { return need(await sb.rpc('registrar_shift_targets', { p_student: id })) ?? []; },
+        async shift(id, prospectusId, reason) { return need(await sb.rpc('registrar_shift_student', { p_student: id, p_prospectus: prospectusId, p_reason: reason })); },
+        async oldRecords(id) { return need(await sb.rpc('shiftee_old_records', { p_student: id })) ?? []; },
+    };
+}
+
+/* A stand-in that keeps everything in memory, for the preview page and for tests. `seed` may give { type, previous, subjects, credits, count }. */
+function memoryApi(seed = {}) {
+    const st = {
+        type: seed.type ?? 'regular', previous: seed.previous ?? null, path: seed.path ?? 'existing', claimed: seed.claimed ?? null, claimedPrevious: seed.claimedPrevious ?? null,
+        subjects: seed.subjects ?? [
+            { id: 1, code: 'CS 101', title: 'Introduction to Computing', units: 3 },
+            { id: 2, code: 'CS 102', title: 'Computer Programming 1', units: 3 },
+            { id: 3, code: 'MA 101', title: 'College Algebra', units: 3 },
+        ],
+        credits: seed.credits ?? [], nextId: 100, count: seed.count ?? 34, log: [], asks: [],
+        targets: seed.targets ?? [{ prospectus_id: 2, program_id: 2, program_name: 'BS Information Systems', curriculum: '2024-2025' }],
+        old: seed.old ?? [], moved: false, program: seed.program ?? 'BS Information Technology',
+    };
+    const fail = (m) => { throw new Error(m); };
+    return {
+        state: st,
+        async getStudent() { return { id: 's1', student_type: st.type, previous_program: st.previous, claimed_type: st.claimed, claimed_previous_program: st.claimedPrevious, declared_path: st.path, prospectus_id: 1, program_id: 1 }; },
+        async resolveClaim(id, accept, previous, reason) {
+            if (!st.claimed) throw new Error('This student has nothing waiting to be confirmed.');
+            if (accept) { st.type = st.claimed; st.previous = st.claimed === 'shiftee' ? (previous || st.claimedPrevious || null) : null; if (st.claimed === 'shiftee' && !st.previous) throw new Error('Name the programme the student shifted from.'); }
+            else if (!reason) throw new Error('Give the reason for dismissing it, in words (5 to 300 characters).');
+            st.claimed = null; st.claimedPrevious = null; st.log.push(accept ? 'confirm' : 'dismiss'); return { ok: true, accepted: !!accept };
+        },
+        async listCredits() { return st.credits.map(c => ({ ...c, subject: st.subjects.find(s => s.id === c.subject_id) })); },
+        async listSubjects() { return st.subjects.filter(s => !st.credits.some(c => !c.revoked_at && c.subject_id === s.id)); },
+        async suggest(id, code, title) {
+            const t = squash(title).toLowerCase(); const c = squash(code).toUpperCase().replace(/\s+/g, '');
+            return st.subjects.filter(s => !st.credits.some(x => !x.revoked_at && x.subject_id === s.id)).map(s => {
+                const sameTitle = t && s.title.toLowerCase() === t; const sameCode = c && s.code.toUpperCase().replace(/\s+/g, '') === c;
+                const similar = t.length >= 4 && (s.title.toLowerCase().includes(t) || t.includes(s.title.toLowerCase()));
+                const score = (sameTitle ? 60 : 0) + (sameCode ? 30 : 0) + (similar ? 10 : 0);
+                return { subject_id: s.id, code: s.code, title: s.title, units: s.units, score, why: sameTitle ? 'Same title' : sameCode ? 'Same code' : 'Similar title' };
+            }).filter(m => m.score > 0).sort((a, b) => b.score - a.score);
+        },
+        async credit(a) {
+            if (st.credits.some(c => !c.revoked_at && c.subject_id === a.subjectId)) fail('The student has already passed this subject.');
+            const from = st.old.find(o => o.subject_id === a.oldSubjectId); if (from) from.carried = true;
+            st.credits.push({ id: st.nextId++, subject_id: a.subjectId, origin_kind: a.kind, origin_name: squash(a.origin), old_code: squash(a.oldCode).toUpperCase(),
+                old_title: squash(a.oldTitle), grade_number: a.number === '' || a.number == null ? null : Number(a.number), reason: squash(a.reason),
+                credited_at: new Date().toISOString(), revoked_at: null, revoke_reason: null });
+            st.log.push('credit'); return { ok: true };
+        },
+        async revoke(id, reason) {
+            const c = st.credits.find(x => x.id === id); if (!c || c.revoked_at) fail('That credit was already revoked.');
+            c.revoked_at = new Date().toISOString(); c.revoke_reason = squash(reason); st.log.push('revoke'); return { ok: true };
+        },
+        async askRevoke(id, note) {
+            const c = st.credits.find(x => x.id === id); if (!c || c.revoked_at) fail('That credit was already revoked.');
+            st.asks.push({ id, note: squash(note) }); return { ok: true };
+        },
+        async setType(id, type, previous, reason) {
+            if (type === 'shiftee' && !squash(previous)) fail('Name the programme the student shifted from.');
+            const prev = type === 'shiftee' ? squash(previous) : null;
+            if (st.type !== 'regular' && (type !== st.type || prev !== (st.previous ?? null)) && !inWords(squash(reason))) fail('Give the reason for changing the type, in words (5 to 300 characters).');
+            st.type = type; st.previous = prev; st.log.push('type'); st.claimed = null; return { ok: true, changed: true };
+        },
+        async countOnCurriculum() { return st.count; },
+        async creditMany(a) {
+            let credited = 0; const failed = [];
+            for (const it of a.items) {
+                try {
+                    await this.credit({ studentId: a.studentId, subjectId: it.subject_id, kind: a.kind, origin: a.origin, oldCode: it.old_code, oldTitle: it.old_title, number: it.number ?? '', reason: a.reason, oldSubjectId: it.old_subject_id });
+                    credited++;
+                } catch (e) { failed.push({ old_code: it.old_code, message: e.message }); }
+            }
+            st.log.push('many'); return { ok: true, credited, failed };
+        },
+        async listMoveTargets() { return st.moved ? [] : st.targets; },
+        async shift(id, prospectusId, reason) {
+            const t = st.targets.find(x => x.prospectus_id === Number(prospectusId)); if (!t) fail('Choose the active curriculum of the programme the student moves to.');
+            st.type = 'shiftee'; st.previous = st.program; st.program = t.program_name; st.moved = true; st.log.push('shift');
+            if (!st.old.length) st.old = [{ record_id: 1, subject_id: 501, code: 'IT 101', title: 'Introduction to Computing', units: 3, grade: '1.75', grade_points: 1.75, taken_year: 2025, taken_term: 1, carried: false },
+                { record_id: 2, subject_id: 502, code: 'IT 102', title: 'Discrete Mathematics', units: 3, grade: '2.00', grade_points: 2, taken_year: 2025, taken_term: 1, carried: false }];
+            return { ok: true, advisers_removed: 1, from: st.previous, to: t.program_name };
+        },
+        async oldRecords() { return st.old; },
+    };
+}
+
+/* ---------------------------------------------------------------------------------------------- the screen */
+function mount(opts) {
+    const { api, studentId, container, onChange } = opts;
+    const dept = opts.role === 'dept';
+    const S = {
+        bulk: { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' },
+        typeReason: '', dismissing: false, claimReason: '', claimPrev: '', oldOpen: null, asking: null, askNote: '', targets: [], old: [], moving: false, moveConfirm: false, move: { prospectusId: '', reason: '' },
+        student: null, credits: [], subjects: [], matches: null, busy: false,
+        form: { kind: 'school', origin: '', oldCode: '', oldTitle: '', number: '', subjectId: '', reason: '', oldSubjectId: '' },
+        open: false, confirming: false, revoking: null, revokeReason: '',
+        type: 'regular', previous: '', count: null, msg: '', msgBad: false, loaded: false, loadError: '',
+    };
+
+    const say = (text, bad = false) => { S.msg = text; S.msgBad = bad; };
+    const subjectById = (id) => S.subjects.find(s => String(s.id) === String(id));
+
+    const liveCredits = () => S.credits.filter(c => !c.revoked_at);
+    const creditedUnits = () => liveCredits().reduce((t, c) => t + (Number(c.subject?.units) || 0), 0);
+
+    /* Everything open at a glance: the type, what is credited, and where the student comes from. */
+    function summaryBlock() {
+        const st = S.student ?? {};
+        const type = st.student_type ?? 'regular';
+        const path = st.declared_path === 'new' ? 'Registered as a new student' : st.declared_path === 'existing' ? 'Registered with an existing record' : '';
+        const n = liveCredits().length;
+        const u = Math.round(creditedUnits() * 100) / 100;
+        return `
+        <div class="cr-summary">
+            <span class="pill ${type === 'regular' ? 'muted' : 'info'}">${esc(typeLabel(type))}</span>
+            ${type === 'shiftee' && st.previous_program ? `<span class="cr-stat">from <b>${esc(st.previous_program)}</b></span>` : ''}
+            <span class="cr-stat"><b>${n}</b> credited subject${n === 1 ? '' : 's'}${n ? ` · <b>${esc(u)}</b> units` : ''}</span>
+            ${path ? `<span class="cr-stat dim">${esc(path)}</span>` : ''}
+        </div>`;
+    }
+
+    /* What the student said about themselves when requesting the account. Only a claim: the Registrar confirms it or dismisses it. */
+    function claimBlock() {
+        const st = S.student ?? {};
+        if (!st.claimed_type) return '';
+        const label = typeLabel(st.claimed_type);
+        const lower = label.toLowerCase();
+        const from = st.claimed_type === 'shiftee' && st.claimed_previous_program ? ` (from <b>${esc(st.claimed_previous_program)}</b>)` : '';
+        if (dept) return `<div class="cr-claim"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span><b>The student says they are a ${esc(lower)}</b>${from}. The Registrar confirms it.</span></div>`;
+        const needPrev = st.claimed_type === 'shiftee' && !squash(st.claimed_previous_program);
+        return `
+        <div class="cr-claim" role="group" aria-label="The student's own answer">
+            <div><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span><b>The student says they are a ${esc(lower)}</b>${from} when they requested the account. Check their papers, then confirm it or dismiss it.</span></div>
+            ${S.dismissing
+                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="claim-reason" value="${esc(S.claimReason)}" placeholder="Why is it dismissed? (5 to 300 characters)">
+                    <button type="button" class="btn-small" data-cr="claim-dismiss-yes"${S.busy ? ' disabled' : ''}>Dismiss it</button>
+                    <button type="button" class="btn-small" data-cr="claim-dismiss-no">Back</button></div>`
+                : `${needPrev ? `<label class="cr-field"><span>Programme they shifted from</span><input type="text" maxlength="120" data-cr="claim-prev" value="${esc(S.claimPrev)}" placeholder="For example, BS Information Systems"></label>` : ''}
+                    <div class="cr-actions"><button type="button" class="btn-accent" data-cr="claim-yes"${S.busy ? ' disabled' : ''}>Confirm as ${esc(lower)}</button>
+                        <button type="button" class="btn-small" data-cr="claim-dismiss">Not a ${esc(lower)}</button></div>`}
+        </div>`;
+    }
+
+    function typeBlock() {
+        const st = S.student ?? {};
+        if (dept) {
+            return `<p class="cr-note">Only the Registrar adds or takes back a credit. If one looks wrong, ask the Registrar to revoke it.</p>`;
+        }
+        const changed = S.type !== (st.student_type ?? 'regular') || (S.type === 'shiftee' && squash(S.previous) !== squash(st.previous_program));
+        const needsReason = changed && (st.student_type ?? 'regular') !== 'regular';   // changing a tag that is already set
+        return `
+        <div class="cr-typebar">
+            <label class="cr-field"><span>Student type</span>
+                <select data-cr="type">${TYPES.map(([v, l]) => `<option value="${v}"${S.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+            ${S.type === 'shiftee' ? `<label class="cr-field cr-grow"><span>Shifted from (programme)</span>
+                <input type="text" maxlength="120" data-cr="prev" value="${esc(S.previous)}" placeholder="For example, BS Information Systems"></label>` : ''}
+            ${needsReason ? `<label class="cr-field cr-grow"><span>Why is the type changing? (5 to 300 characters)</span>
+                <input type="text" maxlength="300" data-cr="type-reason" value="${esc(S.typeReason)}" placeholder="For example, The papers show a regular student"></label>` : ''}
+            <button type="button" class="btn-small" data-cr="save-type"${changed && !S.busy ? '' : ' disabled'}>Save type</button>
+        </div>
+        ${S.type === 'regular' && liveCredits().length && !st.claimed_type
+            ? `<p class="cr-hint"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> This student has credited subjects but is marked Regular. If they came from another school or programme, set the type so the Students list can find them.</p>` : ''}
+        ${S.type === 'returnee' && S.count != null
+            ? `<p class="cr-note">A returnee stays on the curriculum they followed if other students still follow it: ${esc(S.count)} approved student${S.count === 1 ? ' is' : 's are'} on this curriculum now.</p>`
+            : ''}`;
+    }
+
+    const panelHead = (title, closeKey, sub) => `
+        <div class="cr-panel-head"><div><h4>${title}</h4>${sub ? `<p class="cr-note">${sub}</p>` : ''}</div>
+            <button type="button" class="cr-x" data-cr="${closeKey}" aria-label="Close">&times;</button></div>`;
+
+    const steps = (active) => `<ol class="cr-steps" aria-label="Steps">${['File', 'Check', 'Confirm'].map((s, i) =>
+        `<li class="${i + 1 === active ? 'on' : i + 1 < active ? 'done' : ''}"><b>${i + 1}</b> ${s}</li>`).join('')}</ol>`;
+
+    /* The three ways to add to a student's credits, in one row. Pressing one again closes it. */
+    function toolbar() {
+        if (dept) return '';
+        const b = (key, icon, label, on, cls) => `<button type="button" class="${cls}${on ? ' on' : ''}" data-cr="${key}" aria-pressed="${on ? 'true' : 'false'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}</button>`;
+        return `<div class="cr-toolbar">
+            ${b('open', 'fa-plus', 'Credit a subject', S.open, 'btn-small')}
+            ${b('bulk-open', 'fa-file-arrow-up', 'Upload a transcript', S.bulk.open, 'btn-small')}
+            ${S.targets.length ? b('move-open', 'fa-right-left', 'Move to another programme', S.moving, 'btn-small') : ''}
+        </div>`;
+    }
+
+    function moveBlock() {
+        if (dept || !S.targets.length || !S.moving) return '';
+        const m = S.move; const t = S.targets.find(x => String(x.prospectus_id) === String(m.prospectusId));
+        return `
+        <div class="cr-form cr-panel">
+            ${panelHead('Move to another programme (shiftee)', 'move-close', 'The student keeps their ID and old grades, and becomes a shiftee on the new curriculum.')}
+            <div class="cr-grid">
+                <label class="cr-field cr-grow"><span>Moves to</span>
+                    <select data-cr="m-target"><option value="">Choose…</option>${S.targets.map(x => `
+                        <option value="${esc(x.prospectus_id)}"${String(m.prospectusId) === String(x.prospectus_id) ? ' selected' : ''}>${esc(x.program_name)} · curriculum ${esc(x.curriculum)}</option>`).join('')}</select></label>
+                <label class="cr-field cr-grow"><span>Reason (5 to 300 characters)</span>
+                    <input type="text" maxlength="300" data-cr="m-reason" value="${esc(m.reason)}" placeholder="For example, Approved shift request, 1st semester"></label>
+            </div>
+            ${S.moveConfirm && t ? `
+            <div class="cr-confirm" role="alertdialog" aria-label="Confirm the move">
+                <p><b>Move this student to ${esc(t.program_name)}</b> (curriculum ${esc(t.curriculum)})? The student becomes a shiftee on the new curriculum and starts at year 1 again.
+                    Old grades stay on the record. Advisers who do not cover the new programme are taken off. The old and new Dean and the student are told.
+                    A plan or an overload request waiting this term must be settled first.</p>
+                <div class="cr-actions"><button type="button" class="btn-accent" data-cr="move-yes"${S.busy ? ' disabled' : ''}>Yes, move the student</button>
+                    <button type="button" class="btn-small" data-cr="move-no">Go back</button></div>
+            </div>`
+            : `<div class="cr-actions"><button type="button" class="btn-accent" data-cr="move-continue">Continue</button>
+                <button type="button" class="btn-small" data-cr="move-close">Cancel</button></div>`}
+        </div>`;
+    }
+
+    function bulkBlock() {
+        if (dept || !S.bulk.open) return '';
+        const B = S.bulk;
+        const ready = B.rows.filter(r => r.include && r.subjectId);
+        const skipped = B.rows.filter(r => r.state === 'fail').length;
+        const need = B.rows.filter(r => r.state === 'pass' && !r.subjectId).length;
+        const bad = B.rows.filter(r => r.state === 'bad').length;
+        if (B.stage === 'form') return `
+        <div class="cr-form cr-panel">
+            ${panelHead('Upload a transcript', 'bulk-close')}
+            ${steps(1)}
+            <p class="cr-note">One line per subject the student passed at the other school: the code, the descriptive title and the grade. A fourth column with the code it counts for here is used when you have it.
+                Grades from 1.00 to 3.00 are kept as CRD 1.75; a blank grade or P becomes CRD; anything above 3.00, F, INC, DRP or W is skipped. CSV or Excel, at most ${MAX_BULK} subjects.</p>
+            <div class="cr-grid">
+                <label class="cr-field cr-grow"><span>School</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
+                <label class="cr-field cr-grow"><span>Reason (5 to 300 characters)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
+            </div>
+            <label class="cr-field"><span>File (.csv, .xlsx, .xls)</span><input type="file" accept=".csv,.xlsx,.xls" data-cr="b-file"></label>
+            ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> ${esc(B.fileName)}: ${esc(B.table ? B.table.length : 0)} line${B.table && B.table.length === 1 ? '' : 's'} read.</p>` : ''}
+            ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
+            <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>Check the file</button>
+                <button type="button" class="btn-small" data-cr="bulk-close">Cancel</button></div>
+        </div>`;
+        return `
+        <div class="cr-form cr-panel">
+            ${panelHead('Check the transcript', 'bulk-close')}
+            ${steps(B.stage === 'confirm' ? 3 : 2)}
+            <p class="cr-note">${esc(B.origin)} · ${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
+                Choose the subject for each line, or untick a line to leave it out.</p>
+            <div class="table-wrap"><table class="data-table">
+                <thead><tr><th></th><th>Old code</th><th>Old title</th><th class="num">Grade</th><th>Counts for here</th></tr></thead>
+                <tbody>${B.rows.map((r, i) => `
+                    <tr class="${r.state === 'pass' ? '' : 'cr-revoked'}">
+                        <td>${r.state === 'pass' ? `<input type="checkbox" data-cr="b-inc" data-i="${i}"${r.include ? ' checked' : ''}${r.subjectId ? '' : ' disabled'} aria-label="Credit line ${esc(r.line)}">` : ''}</td>
+                        <td class="mono">${esc(r.code)}</td><td>${esc(r.title)}${r.note ? `<span class="row-sub">${esc(r.note)}</span>` : ''}</td>
+                        <td class="num">${esc(r.number != null ? 'CRD ' + Number(r.number).toFixed(2) : (r.state === 'pass' ? 'CRD' : r.gradeText || '—'))}</td>
+                        <td>${r.state !== 'pass' ? '<span class="dim">Skipped</span>' : `<select data-cr="b-pick" data-i="${i}"><option value="">Choose…</option>${[...(r.matches ?? []).map(m => ({ id: m.subject_id, code: m.code, title: m.title })),
+                            ...S.subjects.filter(s => !(r.matches ?? []).some(m => m.subject_id === s.id)).map(s => ({ id: s.id, code: s.code, title: s.title }))].map(s => `
+                            <option value="${esc(s.id)}"${String(r.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)}</option>`).join('')}</select>${r.why ? ` <span class="pill info">${esc(r.why)}</span>` : ''}`}</td>
+                    </tr>`).join('')}</tbody></table></div>
+            ${B.stage === 'confirm' ? `
+            <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credits">
+                <p><b>Credit ${ready.length} subject${ready.length === 1 ? '' : 's'}</b> from ${esc(squash(B.origin))}? They count as passed at once, the student and the Dean get one notice, and prerequisites that need them are open.
+                    You can take any credit back later with a reason.</p>
+                <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-yes"${S.busy ? ' disabled' : ''}>Yes, credit them</button>
+                    <button type="button" class="btn-small" data-cr="bulk-no">Go back</button></div>
+            </div>`
+            : `<div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-credit"${ready.length && !S.busy ? '' : ' disabled'}>Credit ${ready.length} subject${ready.length === 1 ? '' : 's'}</button>
+                <button type="button" class="btn-small" data-cr="bulk-back">Choose another file</button>
+                <button type="button" class="btn-small" data-cr="bulk-close">Cancel</button></div>`}
+        </div>`;
+    }
+
+    /* The old programme's passed subjects: a section of its own, folded away once everything has been carried over. */
+    function oldBlock() {
+        if (dept || !S.old.length) return '';
+        const left = S.old.filter(o => !o.carried).length;
+        const open = S.oldOpen == null ? left > 0 : S.oldOpen;
+        return `
+        <section class="cr-section">
+            <div class="cr-head"><h4>Passed in the old programme</h4><span class="cr-count">${S.old.length}</span>
+                <span class="cr-stat dim">${left ? `${left} left to carry over` : 'All carried over'}</span>
+                <div class="cr-toolbar inline"><button type="button" class="btn-small" data-cr="old-toggle" aria-expanded="${open ? 'true' : 'false'}">${open ? 'Hide' : 'Show'}</button></div></div>
+            ${open ? `
+            <p class="cr-note">Read-only history. Carry a subject over to credit it in the new curriculum.</p>
+            <ul class="cr-list">${S.old.map(o => `
+                <li class="cr-item cr-item-old">
+                    <div class="cr-main"><div class="cr-title"><span class="mono">${esc(o.code)}</span> <span>${esc(o.title)}</span></div>
+                        <div class="cr-meta">${esc(o.units ?? '—')} units · grade ${esc(o.grade_points != null ? Number(o.grade_points).toFixed(2) : (o.grade ?? '—'))}</div></div>
+                    <div class="cr-act">${o.carried ? '<span class="pill ok">Carried over</span>'
+                        : `<button type="button" class="btn-small" data-cr="carry" data-id="${esc(o.subject_id)}">Carry over</button>`}</div>
+                </li>`).join('')}</ul>` : ''}
+        </section>`;
+    }
+
+    function creditItem(c) {
+        const revoked = !!c.revoked_at;
+        const action = revoked ? '<span class="pill muted">Revoked</span>'
+            : dept ? (S.asking === c.id
+                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="ask-note" value="${esc(S.askNote)}" placeholder="Why should it be revoked? (5 to 300 characters)">
+                    <button type="button" class="btn-small" data-cr="ask-yes">Send</button>
+                    <button type="button" class="btn-small" data-cr="ask-no">Cancel</button></div>`
+                : `<button type="button" class="btn-small" data-cr="ask" data-id="${c.id}">Ask the Registrar to revoke</button>`)
+            : S.revoking === c.id
+                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="revoke-reason" value="${esc(S.revokeReason)}" placeholder="Why is it taken back? (5 to 300 characters)">
+                    <button type="button" class="btn-small" data-cr="revoke-yes">Take it back</button>
+                    <button type="button" class="btn-small" data-cr="revoke-no">Keep it</button></div>`
+                : `<button type="button" class="btn-small" data-cr="revoke" data-id="${c.id}">Revoke</button>`;
+        return `
+        <li class="cr-item${revoked ? ' cr-revoked' : ''}">
+            <div class="cr-main">
+                <div class="cr-title"><span class="mono">${esc(c.subject?.code ?? '')}</span> <span>${esc(c.subject?.title ?? '')}</span></div>
+                <div class="cr-meta">From <b>${esc(c.origin_name)}</b> · ${esc(c.old_code)} ${esc(c.old_title)}</div>
+                <div class="cr-why">${esc(c.reason)} · ${esc(when(c.credited_at))}${revoked ? ` · <b>Revoked ${esc(when(c.revoked_at))}</b>: ${esc(c.revoke_reason ?? '')}` : ''}</div>
+            </div>
+            <div class="cr-grade"><span class="pill ${revoked ? 'muted' : 'ok'}">${esc(gradeOf(c))}</span></div>
+            <div class="cr-act">${action}</div>
+        </li>`;
+    }
+
+    function creditRows() {
+        if (!S.credits.length) return '<div class="cr-empty">No subject has been credited to this student.</div>';
+        return `<ul class="cr-list">${[...liveCredits(), ...S.credits.filter(c => c.revoked_at)].map(creditItem).join('')}</ul>`;
+    }
+
+    function formBlock() {
+        if (dept || !S.open) return '';
+        const f = S.form;
+        const sub = subjectById(f.subjectId);
+        const matches = S.matches
+            ? (S.matches.length ? `<div class="cr-matches" role="radiogroup" aria-label="Suggested subjects">${S.matches.map(m => `
+                <label class="cr-match"><input type="radio" name="cr-pick" data-cr="pick" value="${esc(m.subject_id)}"${String(f.subjectId) === String(m.subject_id) ? ' checked' : ''}>
+                    <span><b class="mono">${esc(m.code)}</b> ${esc(m.title)} <span class="dim">${esc(m.units)} units</span></span>
+                    <span class="pill info">${esc(m.why)}</span></label>`).join('')}</div>`
+                : '<p class="cr-note">No close match in this curriculum. Choose the subject from the list below.</p>')
+            : '<p class="cr-note">Type the old subject, then press Find matches. You can also choose the subject from the list yourself.</p>';
+        return `
+        <div class="cr-form cr-panel">
+            ${panelHead('Credit a subject', 'close')}
+            <div class="cr-step-title">1 · The old subject</div>
+            <div class="cr-grid">
+                <label class="cr-field"><span>It comes from</span>
+                    <select data-cr="f-kind"><option value="school"${f.kind === 'school' ? ' selected' : ''}>Another school</option>
+                        <option value="programme"${f.kind === 'programme' ? ' selected' : ''}>Another programme of this school</option></select></label>
+                <label class="cr-field cr-grow"><span>${f.kind === 'school' ? 'School' : 'Programme'}</span>
+                    <input type="text" maxlength="120" data-cr="f-origin" value="${esc(f.origin)}"></label>
+                <label class="cr-field"><span>Old subject code</span><input type="text" maxlength="30" data-cr="f-oldCode" value="${esc(f.oldCode)}"></label>
+                <label class="cr-field cr-grow"><span>Old subject title</span><input type="text" maxlength="150" data-cr="f-oldTitle" value="${esc(f.oldTitle)}"></label>
+                <label class="cr-field"><span>Number (optional)</span><input type="text" inputmode="decimal" maxlength="4" data-cr="f-number" value="${esc(f.number)}" placeholder="1.75"></label>
+            </div>
+            <div class="cr-actions"><button type="button" class="btn-small" data-cr="find"${S.busy ? ' disabled' : ''}>Find matches</button></div>
+            <div class="cr-step-title">2 · What it counts for here</div>
+            ${matches}
+            <label class="cr-field"><span>Subject of this curriculum it counts for</span>
+                <select data-cr="f-subject"><option value="">Choose…</option>${S.subjects.map(s => `
+                    <option value="${esc(s.id)}"${String(f.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)} (${esc(s.units)} units)</option>`).join('')}</select></label>
+            <label class="cr-field"><span>Reason (5 to 300 characters)</span>
+                <input type="text" maxlength="300" data-cr="f-reason" value="${esc(f.reason)}" placeholder="For example, Transcript from the old school checked"></label>
+            ${S.confirming && sub ? `
+            <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credit">
+                <p><b>Credit ${esc(sub.code)} ${esc(sub.title)}</b> from ${esc(squash(f.origin))} (${esc(squash(f.oldCode).toUpperCase())} ${esc(squash(f.oldTitle))})${
+                    String(f.number).trim() !== '' ? ` as <b>CRD ${esc(Number(f.number).toFixed(2))}</b>` : ' as <b>CRD</b>'}?
+                    It counts as passed at once, the student and the Dean are told, and prerequisites that need it are open. You can take it back later with a reason.</p>
+                <div class="cr-actions"><button type="button" class="btn-accent" data-cr="credit-yes"${S.busy ? ' disabled' : ''}>Yes, credit it</button>
+                    <button type="button" class="btn-small" data-cr="credit-no">Go back</button></div>
+            </div>`
+            : `<div class="cr-actions"><button type="button" class="btn-accent" data-cr="credit"${S.busy ? ' disabled' : ''}>Credit this subject</button>
+                <button type="button" class="btn-small" data-cr="close">Cancel</button></div>`}
+        </div>`;
+    }
+
+    function paint() {
+        if (S.loadError) { container.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><h3>Could not load</h3><p>${esc(S.loadError)}</p></div>`; return; }
+        if (!S.loaded) { container.innerHTML = '<div class="empty"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><h3>Loading</h3></div>'; return; }
+        container.innerHTML = `
+        <div class="cr">
+            ${summaryBlock()}
+            ${claimBlock()}
+            ${typeBlock()}
+            <p class="msg ${S.msgBad ? 'bad' : 'ok'}" data-cr="msg" role="status">${esc(S.msg)}</p>
+            <section class="cr-section">
+                <div class="cr-head"><h4>Credited subjects</h4><span class="cr-count">${liveCredits().length}</span>${toolbar()}</div>
+                ${formBlock()}
+                ${bulkBlock()}
+                ${moveBlock()}
+                ${creditRows()}
+            </section>
+            ${oldBlock()}
+        </div>`;
+    }
+
+    /* Only one of the three panels is open at a time. */
+    function closePanels() {
+        S.open = false; S.confirming = false; S.matches = null;
+        S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' };
+        S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
+    }
+
+    async function load() {
+        S.loaded = false; S.loadError = ''; paint();
+        try {
+            const st = await api.getStudent(studentId);
+            if (!st) throw new Error('The student could not be found.');
+            S.student = st; S.type = st.student_type ?? 'regular'; S.previous = st.previous_program ?? '';
+            [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, st.prospectus_id)]);
+            S.count = S.type === 'returnee' ? await api.countOnCurriculum(st.prospectus_id).catch(() => null) : null;
+            if (!dept && api.listMoveTargets) {
+                [S.targets, S.old] = await Promise.all([api.listMoveTargets(studentId).catch(() => []), api.oldRecords(studentId).catch(() => [])]);
+            }
+            S.loaded = true;
+        } catch (e) { S.loadError = e.message; }
+        paint();
+        // The page decides what to show around the card (a tab, a dot) from the type, the claim and the credits.
+        if (S.loaded && typeof opts.onReady === 'function') opts.onReady({ student: S.student, credits: S.credits });
+    }
+
+    const changed = () => { if (typeof onChange === 'function') onChange(); };
+
+    async function run(fn) {
+        if (S.busy) return;
+        S.busy = true; paint();
+        try { await fn(); } catch (e) { say(e.message || 'Something went wrong.', true); }
+        S.busy = false; paint();
+    }
+
+    container.addEventListener('input', (e) => {
+        const k = e.target?.dataset?.cr; if (!k) return;
+        if (k === 'prev') { S.previous = e.target.value; const b = container.querySelector('[data-cr="save-type"]'); if (b) b.disabled = false; }
+        else if (k === 'revoke-reason') S.revokeReason = e.target.value;
+        else if (k === 'ask-note') S.askNote = e.target.value;
+        else if (k === 'claim-reason') S.claimReason = e.target.value;
+        else if (k === 'type-reason') S.typeReason = e.target.value;
+        else if (k === 'claim-prev') S.claimPrev = e.target.value;
+        else if (k === 'b-origin') { S.bulk.origin = e.target.value; S.bulk.error = ''; }
+        else if (k === 'b-reason') { S.bulk.reason = e.target.value; S.bulk.error = ''; }
+        else if (k === 'm-reason') { S.move.reason = e.target.value; S.moveConfirm = false; }
+        else if (k.startsWith('f-')) { S.form[k.slice(2)] = e.target.value; S.confirming = false; if (k === 'f-oldCode' || k === 'f-oldTitle') S.matches = null; }
+    });
+    container.addEventListener('change', async (e) => {
+        const k = e.target?.dataset?.cr; if (!k) return;
+        if (k === 'type') {
+            S.type = e.target.value; S.msg = '';
+            S.count = S.type === 'returnee' ? await api.countOnCurriculum(S.student?.prospectus_id).catch(() => null) : null;
+            paint();
+        } else if (k === 'f-kind') { S.form.kind = e.target.value; S.confirming = false; paint(); }
+        else if (k === 'f-subject') { S.form.subjectId = e.target.value; S.confirming = false; paint(); }
+        else if (k === 'pick') { S.form.subjectId = e.target.value; S.confirming = false; paint(); }
+        else if (k === 'm-target') { S.move.prospectusId = e.target.value; S.moveConfirm = false; paint(); }
+        else if (k === 'b-file') {
+            const file = e.target.files && e.target.files[0]; if (!file) return;
+            try { S.bulk.table = await readFileTable(file); S.bulk.fileName = file.name; S.bulk.error = ''; }
+            catch (err) { S.bulk.table = null; S.bulk.fileName = ''; S.bulk.error = err.message || 'The file could not be read.'; }
+            paint();
+        }
+        else if (k === 'b-pick') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) { r.subjectId = e.target.value; r.include = !!e.target.value; r.why = ''; } S.bulk.stage = 'preview'; paint(); }
+        else if (k === 'b-inc') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) r.include = !!e.target.checked; S.bulk.stage = 'preview'; paint(); }
+    });
+    container.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-cr]'); if (!btn || btn.tagName === 'SELECT' || btn.tagName === 'INPUT') return;
+        const k = btn.dataset.cr;
+        if (k === 'save-type') {
+            const was = S.student?.student_type ?? 'regular';
+            const changing = was !== 'regular';   // a tag that is already set needs a reason
+            const bad = validateType(S.type, S.previous, S.typeReason, changing);
+            if (bad) { say(bad, true); paint(); return; }
+            await run(async () => {
+                const r = await api.setType(studentId, S.type, S.type === 'shiftee' ? squash(S.previous) : null, changing ? squash(S.typeReason) : null);
+                S.typeReason = '';
+                S.student = { ...S.student, student_type: S.type, previous_program: S.type === 'shiftee' ? squash(S.previous) : null, claimed_type: null, claimed_previous_program: null };
+                say(r && r.changed === false ? 'The type was already set.'
+                    : `Saved: ${typeLabel(S.type)}.${S.type === 'regular' && liveCredits().length ? ' The credited subjects stay: only the label changed.' : ''}`);
+                changed();
+            });
+        } else if (k === 'open') { const was = S.open; closePanels(); S.open = !was; say(''); paint(); }
+        else if (k === 'close') { S.open = false; S.confirming = false; S.matches = null; paint(); }
+        else if (k === 'find') {
+            const code = squash(S.form.oldCode), title = squash(S.form.oldTitle);
+            if (!code && !title) { say('Type the old subject code or title first.', true); paint(); return; }
+            await run(async () => { S.matches = await api.suggest(studentId, code, title); say(''); });
+        } else if (k === 'credit') {
+            const bad = validateCredit(S.form);
+            if (bad) { say(bad, true); paint(); return; }
+            say(''); S.confirming = true; paint();
+        } else if (k === 'credit-no') { S.confirming = false; paint(); }
+        else if (k === 'credit-yes') {
+            const bad = validateCredit(S.form);
+            if (bad) { S.confirming = false; say(bad, true); paint(); return; }
+            await run(async () => {
+                const f = S.form;
+                await api.credit({ studentId, subjectId: Number(f.subjectId), kind: f.kind, origin: squash(f.origin), oldCode: squash(f.oldCode),
+                    oldTitle: squash(f.oldTitle), number: String(f.number).trim(), reason: squash(f.reason), oldSubjectId: f.oldSubjectId ? Number(f.oldSubjectId) : null });
+                const name = subjectById(f.subjectId);
+                S.form = { kind: f.kind, origin: f.origin, oldCode: '', oldTitle: '', number: '', subjectId: '', reason: '', oldSubjectId: '' };
+                if (api.oldRecords && !dept) S.old = await api.oldRecords(studentId).catch(() => S.old);
+                S.open = false; S.confirming = false; S.matches = null;
+                [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
+                say(`${name ? name.code + ' was' : 'The subject was'} credited. It now counts as passed.`);
+                changed();
+            });
+        } else if (k === 'revoke') { S.revoking = Number(btn.dataset.id); S.revokeReason = ''; say(''); paint(); }
+        else if (k === 'revoke-no') { S.revoking = null; paint(); }
+        else if (k === 'carry') {
+            const o = S.old.find(x => String(x.subject_id) === String(btn.dataset.id)); if (!o) return;
+            closePanels(); S.open = true;
+            S.form = { kind: 'programme', origin: S.student?.previous_program ?? S.form.origin, oldCode: o.code, oldTitle: o.title,
+                number: o.grade_points != null ? Number(o.grade_points).toFixed(2) : '', subjectId: '', reason: '', oldSubjectId: String(o.subject_id) };
+            say(''); paint();
+            await run(async () => { S.matches = await api.suggest(studentId, o.code, o.title); });
+        }
+        else if (k === 'bulk-open') { const was = S.bulk.open; closePanels(); if (!was) S.bulk.open = true; say(''); paint(); }
+        else if (k === 'claim-dismiss') { S.dismissing = true; S.claimReason = ''; say(''); paint(); }
+        else if (k === 'claim-dismiss-no') { S.dismissing = false; paint(); }
+        else if (k === 'claim-yes') {
+            const st = S.student ?? {};
+            const prev = squash(S.claimPrev);
+            if (st.claimed_type === 'shiftee' && !squash(st.claimed_previous_program) && !between(prev, 2, 120)) { say('Name the programme the student shifted from (2 to 120 characters).', true); paint(); return; }
+            await run(async () => {
+                const label = typeLabel(st.claimed_type);
+                await api.resolveClaim(studentId, true, prev || null, null);
+                S.claimPrev = '';
+                await load();
+                say(`Confirmed: ${label}. The type is saved.`);
+                changed();
+            });
+        }
+        else if (k === 'claim-dismiss-yes') {
+            const why = squash(S.claimReason);
+            if (!inWords(why)) { say('Give the reason for dismissing it, in words (5 to 300 characters).', true); paint(); return; }
+            await run(async () => {
+                await api.resolveClaim(studentId, false, null, why);
+                S.dismissing = false; S.claimReason = '';
+                await load();
+                say('Dismissed. The type stays as it was.');
+                changed();
+            });
+        }
+        else if (k === 'old-toggle') { const left = S.old.some(o => !o.carried); S.oldOpen = !(S.oldOpen == null ? left : S.oldOpen); paint(); }
+        else if (k === 'bulk-close') { S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' }; paint(); }
+        else if (k === 'bulk-back') { S.bulk.stage = 'form'; S.bulk.rows = []; paint(); }
+        else if (k === 'bulk-no') { S.bulk.stage = 'preview'; paint(); }
+        else if (k === 'bulk-check') {
+            const B = S.bulk;
+            if (!between(squash(B.origin), 2, 120)) { B.error = 'Give the school it comes from (2 to 120 characters).'; paint(); return; }
+            if (!inWords(squash(B.reason))) { B.error = 'Give the reason, in words (5 to 300 characters).'; paint(); return; }
+            if (!B.table) { B.error = 'Choose a file first.'; paint(); return; }
+            const lines = readCreditTable(B.table);
+            if (!lines.length) { B.error = 'No subject lines were found in the file.'; paint(); return; }
+            if (lines.filter(l => l.state === 'pass').length > MAX_BULK) { B.error = 'Credit at most ' + MAX_BULK + ' subjects at a time. Split the file.'; paint(); return; }
+            B.error = '';
+            await run(async () => {
+                const taken = new Set();
+                for (const l of lines) {
+                    if (l.state !== 'pass') continue;
+                    l.matches = await api.suggest(studentId, l.code, l.title).catch(() => []);
+                    const pick = autoPick(l.matches, l.ucCode, S.subjects);
+                    if (pick && !taken.has(String(pick.id))) { l.subjectId = String(pick.id); l.why = pick.why; l.include = true; taken.add(String(pick.id)); }
+                    else { l.subjectId = ''; l.why = ''; l.include = false; if (pick) l.note = 'The same subject as an earlier line: choose another or untick one.'; }
+                }
+                B.rows = lines; B.stage = 'preview';
+            });
+        }
+        else if (k === 'bulk-credit') {
+            const dup = new Set(); let clash = false;
+            for (const r of S.bulk.rows.filter(x => x.include && x.subjectId)) { if (dup.has(String(r.subjectId))) clash = true; dup.add(String(r.subjectId)); }
+            if (clash) { say('Two lines count for the same subject. Untick one or choose another subject.', true); paint(); return; }
+            say(''); S.bulk.stage = 'confirm'; paint();
+        }
+        else if (k === 'bulk-yes') {
+            const B = S.bulk; const chosen = B.rows.filter(x => x.include && x.subjectId);
+            if (!chosen.length) { B.stage = 'preview'; paint(); return; }
+            await run(async () => {
+                const res = await api.creditMany({ studentId, kind: 'school', origin: squash(B.origin), reason: squash(B.reason),
+                    items: chosen.map(x => ({ subject_id: Number(x.subjectId), old_code: x.code, old_title: x.title, number: x.number, old_subject_id: null })) });
+                const bad = (res && res.failed) || [];
+                S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' };
+                [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
+                say('Credited ' + ((res && res.credited) || 0) + ' of ' + chosen.length + '.' + (bad.length ? ' Not credited: ' + bad.map(f => f.old_code + ' (' + String(f.message).replace(/\.+$/, '') + ')').join('; ') + '.' : ''), bad.length > 0);
+                changed();
+            });
+        }
+        else if (k === 'move-open') { const was = S.moving; closePanels(); S.moving = !was; say(''); paint(); }
+        else if (k === 'move-close') { S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' }; paint(); }
+        else if (k === 'move-continue') {
+            const bad = validateMove(S.move.prospectusId, S.move.reason);
+            if (bad) { say(bad, true); paint(); return; }
+            say(''); S.moveConfirm = true; paint();
+        }
+        else if (k === 'move-no') { S.moveConfirm = false; paint(); }
+        else if (k === 'move-yes') {
+            const bad = validateMove(S.move.prospectusId, S.move.reason);
+            if (bad) { S.moveConfirm = false; say(bad, true); paint(); return; }
+            await run(async () => {
+                const to = S.targets.find(x => String(x.prospectus_id) === String(S.move.prospectusId));
+                await api.shift(studentId, Number(S.move.prospectusId), squash(S.move.reason));
+                S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
+                await load();
+                say(`The student was moved${to ? ' to ' + to.program_name : ''} as a shiftee. The old grades are listed below; carry over the subjects that count.`);
+                if (typeof opts.onMoved === 'function') opts.onMoved(); else changed();
+            });
+        }
+        else if (k === 'ask') { S.asking = Number(btn.dataset.id); S.askNote = ''; say(''); paint(); }
+        else if (k === 'ask-no') { S.asking = null; paint(); }
+        else if (k === 'ask-yes') {
+            if (!dept) return;
+            const note = squash(S.askNote);
+            if (!inWords(note)) { say('Say why, in words (5 to 300 characters).', true); paint(); return; }
+            await run(async () => {
+                await api.askRevoke(S.asking, note);
+                S.asking = null; S.askNote = '';
+                say('The Registrar was told. The credit stays until the Registrar takes it back.');
+            });
+        }
+        else if (k === 'revoke-yes') {
+            const why = squash(S.revokeReason);
+            if (!inWords(why)) { say('Give the reason for taking it back, in words (5 to 300 characters).', true); paint(); return; }
+            await run(async () => {
+                await api.revoke(S.revoking, why);
+                S.revoking = null; S.revokeReason = '';
+                [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
+                say('The credit was taken back. The subject no longer counts as passed.');
+                changed();
+            });
+        }
+    });
+
+    load();
+    return { reload: load };
+}
+
+return { mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+}));

@@ -8,7 +8,7 @@
 // Which attempt is shown:
 //   a passing attempt (the latest one if there are several), otherwise the latest attempt.
 // What is shown:
-//   grade points when there are any (1.75), otherwise the grade as written. A subject
+//   grade points when there are any (1.75), otherwise the grade as written. A credited subject (record_source 'credited') shows CRD, or CRD 1.75. A subject
 //   still being taken has no grade yet, so its cell stays empty (Status already says "Taking").
 // tone: 'pass' | 'fail' | '' (colours the cell).
 //
@@ -24,7 +24,14 @@ const TERM = { 1: '1st Sem', 2: '2nd Sem', 3: 'Summer' };
 
 const when = (r) => Number(r.taken_year) * 10 + Number(r.taken_term || 0);
 
+const credited = (r) => r?.record_source === 'credited';
+
 const gradeText = (r) => {
+    // A credited subject (db/150) is shown as CRD, with the number when the old school gave one.
+    if (credited(r)) {
+        return r.grade_points != null && r.grade_points !== '' && Number.isFinite(Number(r.grade_points))
+            ? `CRD ${Number(r.grade_points).toFixed(2)}` : 'CRD';
+    }
     if (r.grade_points != null && r.grade_points !== '' && Number.isFinite(Number(r.grade_points))) {
         return Number(r.grade_points).toFixed(2);
     }
@@ -32,6 +39,7 @@ const gradeText = (r) => {
 };
 
 const titleOf = (r) => {
+    if (credited(r)) return 'Credited';
     const t = TERM[r.taken_term] ?? '';
     const y = r.taken_year ?? '';
     return [t, y].filter(Boolean).join(' · ');
@@ -63,7 +71,7 @@ const CHIPS = {
     DROPPED:  ['',       'Dropped'],
     ENROLLED: ['info',   'Taking'],
 };
-const chipFor = (status) => CHIPS[status] ?? ['', status ? String(status) : '—'];
+const chipFor = (status, row) => (credited(row) && status === 'PASSED' ? ['ok', 'Credited'] : (CHIPS[status] ?? ['', status ? String(status) : '—']));
 
 /* The record as a transcript: one group per term, newest first, each with its rows
    in code order and its own counts. Rows with no year are gathered last.
@@ -72,12 +80,13 @@ function groupByTerm(records) {
     const groups = new Map();
     for (const r of records ?? []) {
         const known = r.taken_year != null && r.taken_year !== '';
-        const key = known ? `${r.taken_year}-${r.taken_term ?? 0}` : 'unknown';
+        const isCredit = credited(r);
+        const key = isCredit ? 'credited' : known ? `${r.taken_year}-${r.taken_term ?? 0}` : 'unknown';
         if (!groups.has(key)) {
             groups.set(key, {
                 key,
-                label: known ? titleOf(r) : 'Term not recorded',
-                order: known ? when(r) : -1,
+                label: isCredit ? 'Credited subjects' : known ? titleOf(r) : 'Term not recorded',
+                order: isCredit ? -2 : known ? when(r) : -1,
                 rows: [],
             });
         }

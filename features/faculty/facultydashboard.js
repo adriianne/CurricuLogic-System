@@ -119,6 +119,7 @@ function showView(name, param) {
     if (title) title.textContent = VIEWS[name];
 
     shell?.classList.remove('nav-open');
+    if (name === 'profile') PROFILE_EXTRA?.render();
 
     if (name === 'students') {
         // #students/verified or #students/pending opens that tab; anything else is All
@@ -287,13 +288,7 @@ function paintProgramField() {
             : (PREVIEW ? 'BSIT — BS Information Technology' : 'No programme assigned');
     field.title = codes.length > 1 ? names.map((n, i) => `${codes[i]} — ${n}`).join('\n') : field.value;
 
-    // The same programmes on the Profile page.
-    setText('d-program', codes.length > 1 ? names.map((n, i) => `${codes[i]} — ${n}`).join('; ') : field.value);
-    const pill = $('prof-program-pill');
-    if (pill) {
-        pill.textContent = codes.length ? codes.join(', ') : (PREVIEW ? 'BSIT' : '');
-        pill.hidden = !pill.textContent;
-    }
+    // The programmes are listed on the Profile tab by its own "Your programmes and colleges" card (staffprofile.js).
     refreshProgramSwitch();
 }
 
@@ -1351,7 +1346,7 @@ async function fetchRecords(userId) {
 
     const { data, error } = await supabase
         .from('academic_record')
-        .select('id, subject_id, grade, grade_points, status, taken_term, taken_year, subject:subject_id (code, title, units)')
+        .select('id, subject_id, grade, grade_points, status, record_source, taken_term, taken_year, subject:subject_id (code, title, units)')
         .eq('student_id', userId)
         .order('taken_year', { ascending: true })
         .order('taken_term', { ascending: true });
@@ -1414,7 +1409,7 @@ function renderStudentRecord(records) {
 
     body.innerHTML = groups.map((g) => {
         const rows = g.rows.map((r) => {
-            const [chipClass, chipText] = RG.chipFor(r.status);
+            const [chipClass, chipText] = RG.chipFor(r.status, r);
             const shown = r.status === 'DROPPED' ? null : RG.pick([r]);
             return `
             <tr>
@@ -1692,10 +1687,11 @@ async function loadRequestDetail(requestId) {
     if (actionsEl) actionsEl.innerHTML = '';
     if (footEl)    footEl.innerHTML = '';
 
-    const { data: req, error } = await supabase
+    // overload_units (db/147) says the plan uses extra units the Dean approved; the helper asks without it before db/147 is applied.
+    const { data: req, error } = await window.Overload.withLabel((label) => supabase
         .from('request')
         .select(`
-            id, status, registrar_status, requested_term, requested_year, created_at, updated_at, prospectus_id,
+            id, status, registrar_status, requested_term, requested_year, created_at, updated_at, prospectus_id, ${label}
             student:student_id (id, first_name, last_name, student_id, year_level),
             request_item (
                 id, subject_id, status, remarks, offering_id,
@@ -1704,7 +1700,7 @@ async function loadRequestDetail(requestId) {
             )
         `)
         .eq('id', requestId)
-        .maybeSingle();
+        .maybeSingle());
 
     if (error || !req) {
         console.warn('loadRequestDetail failed:', error?.message);
@@ -1747,6 +1743,8 @@ async function loadRequestDetail(requestId) {
     if (countEl) {
         countEl.textContent =
             `${items.length} subject${items.length === 1 ? '' : 's'} · ${units} units`;
+        // "Approved overload plan (+N units)": the Dean allowed the extra units, so the adviser does not need to reject them for the limit.
+        if (window.Overload?.pill(req)) countEl.insertAdjacentHTML('beforeend', ' ' + window.Overload.pill(req));
     }
 
     if (actionsEl) {
@@ -2455,6 +2453,25 @@ async function startOnboarding() {
 }
 
 
+/* The richer Profile tab: tasks, programmes, security, preferences, help (shared/js/app/staffprofile.js). It is drawn each time
+   the Profile tab opens, from what this page already knows. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'faculty', host: $('prof-extra'),
+        getUser: () => PROFILE_USER,
+        getProgrammes: () => { const P = window.CurriculogicPrograms; const list = coveredProgramIds().map(id => ({ code: P?.codeOf(id, ''), name: P?.nameOf(id, ''), college: P?.collegeOf(id, '') })).filter(p => p.code); return list.length || !PREVIEW ? list : [{ code: 'BSIT', name: 'BS Information Technology', college: 'College of Computer Studies' }]; },
+        tour: () => ONBOARDING?.start(),
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
 (async function init() {
 
     if (previewRequested()) {
@@ -2462,6 +2479,7 @@ async function startOnboarding() {
         FACULTY = PREVIEW_FACULTY;
         document.body.classList.add('is-preview');
         renderProfile(FACULTY, PREVIEW_FACULTY.email);
+        startProfileExtras(null);
         paintProgramField();
         renderNotice(FACULTY);
         await loadStudents();
@@ -2517,6 +2535,7 @@ async function startOnboarding() {
 
     FACULTY = staff;
     renderProfile(staff, session.user.email);
+    startProfileExtras(session.user);
     loadPhoto();
     renderNotice(staff);
     window.CurriculogicForcePassword?.run(supabase, 'faculty');

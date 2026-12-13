@@ -170,6 +170,29 @@
 
             </div>
 
+            <!-- WHAT FITS THE STUDENT (db/154): only an answer for the Registrar to check against the papers -->
+            <div class="field">
+                <label for="situation">Which of these fits you? <span class="opt">optional</span></label>
+                <div class="input-wrap">
+                    <i class="fa-solid fa-route lead" aria-hidden="true"></i>
+                    <select id="situation">
+                        <option value="">None of these</option>
+                        <option value="transferee">I transferred from another school</option>
+                        <option value="shiftee">I shifted from another programme of UC</option>
+                        <option value="returnee">I am coming back after a break</option>
+                    </select>
+                </div>
+                <p class="hint">This only tells the Registrar what to check. They confirm it against your papers, and credit any subjects you passed before.</p>
+            </div>
+
+            <div class="field" id="previous-wrap" hidden>
+                <label for="previous-program">The programme you shifted from</label>
+                <div class="input-wrap">
+                    <i class="fa-solid fa-graduation-cap lead" aria-hidden="true"></i>
+                    <input type="text" id="previous-program" placeholder="For example, BS Information Systems" maxlength="120" autocomplete="off">
+                </div>
+            </div>
+
             <!-- SHARED -->
             <div class="field">
                 <label for="email">University email</label>

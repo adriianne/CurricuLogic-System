@@ -1237,7 +1237,7 @@ async function loadRecords(force = false) {
 
     const { data, error } = await supabase
         .from('academic_record')
-        .select('id, subject_id, grade, grade_points, status, taken_term, taken_year, subject:subject_id (code, title, units, year_level, term)')
+        .select('id, subject_id, grade, grade_points, status, record_source, taken_term, taken_year, subject:subject_id (code, title, units, year_level, term)')
         .eq('student_id', STUDENT_ROW_ID)
         .order('taken_year', { ascending: true })
         .order('taken_term', { ascending: true });
@@ -1507,11 +1507,7 @@ async function loadProspectus() {
                 `${result.completed.length} passed · ${result.eligible.length} available`;
         }
 
-        return window.ProspectusGrid.render(null, null, body, sm, kb, {
-            program: programName(STUDENT),
-            college: window.CurriculogicPrograms?.collegeOf(STUDENT?.program_id, '') ?? '',
-            effective: '2023–2024',
-        });
+        return window.ProspectusGrid.render(null, null, body, sm, kb, null);      // no print details: no Print button for a student
     }
 
     const pid = effectiveProspectusId(STUDENT);
@@ -1531,14 +1527,8 @@ async function loadProspectus() {
             `${result.completed.length} passed · ${result.eligible.length} available`;
     }
 
-    // The one-page print names the programme and the curriculum year the student is on.
-    const { data: ver } = await supabase.from('prospectus')
-        .select('academic_year').eq('id', pid).maybeSingle();
-    await window.ProspectusGrid.render(supabase, pid, body, sm, null, {
-        program: programName(STUDENT),
-        college: window.CurriculogicPrograms?.collegeOf(STUDENT?.program_id, '') ?? '',
-        effective: ver?.academic_year ? `${ver.academic_year}–${ver.academic_year + 1}` : '',
-    });
+    // No print details are passed, so the curriculum grid has no Print button for a student.
+    await window.ProspectusGrid.render(supabase, pid, body, sm, null, null);
 }
 
 function renderProspectusEmpty() {
@@ -2981,42 +2971,10 @@ function itemStatusChip(status) {
 }
 
 document.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-sheet]');
-    if (btn) printEnrollmentSheet(btn.dataset.sheet);
-
-    // The university's own UC-Form 1A, so a student who lost the printed one can print it again.
-    const formBtn = e.target.closest('[data-uc-form]');
-    if (formBtn) printUcForm(formBtn);
-
+    // A student does not print anything: the adviser prints the enrollment form (the Print buttons were taken off this page).
     const withdrawBtn = e.target.closest('[data-withdraw]');
     if (withdrawBtn) withdrawRequest(Number(withdrawBtn.dataset.withdraw), withdrawBtn);
 });
-
-async function printUcForm(btn) {
-    const msg = btn.closest('.req-sheet')?.querySelector('[data-uc-form-msg]');
-    const say = (text, cls) => { if (msg) { msg.textContent = text; msg.className = `msg ${cls ?? ''}`; } };
-    if (PREVIEW) return say('The form prints from live data, so it is not shown in preview.', '');
-    if (!window.EnrollmentForm) return say('Could not open the print view.', 'error');
-    say('', '');
-    btn.disabled = true;
-    try {
-        const result = await window.EnrollmentForm.printApprovedRequest(supabase, btn.dataset.ucForm);
-        if (!result.ok) say(result.error, 'error');
-        else loadUcFormHistory(btn.closest('.req-sheet'));
-    } finally {
-        btn.disabled = false;
-    }
-}
-
-/* "Printed 3 times. Last: ..." under the button (db/092). Read when a request card is opened and after each print. */
-function loadUcFormHistory(sheet) {
-    const el = sheet?.querySelector('[data-uc-form-history]');
-    if (el && !PREVIEW) window.EnrollmentForm?.showHistory(supabase, el.dataset.ucFormHistory, el);
-}
-document.addEventListener('toggle', (e) => {
-    const card = e.target;
-    if (card?.matches?.('details.req-card') && card.open) loadUcFormHistory(card.querySelector('.req-sheet'));
-}, true);
 
 /* EDP office result
    After the student takes the enrolment form to the EDP office, they tell this page which subjects were
@@ -3059,7 +3017,7 @@ function edpNextStepsHtml(request) {
             if (alt.sameSubject.length) {
                 more = `<p class="edp-alt-head">Other sections of ${escapeHtml(x.code)} that fit your plan:</p>
                     <ul>${alt.sameSubject.map(g => `<li>${escapeHtml(fmtSection(g))}</li>`).join('')}</ul>
-                    <p class="dim">Use "Switch a section" below, then print the enrollment form again and have it signed again. You do not need your adviser’s approval to change section.</p>`;
+                    <p class="dim">Use "Switch a section" below, then ask your adviser to print the enrollment form again and have it signed again. You do not need your adviser’s approval to change section.</p>`;
             } else if (alt.replacements.length) {
                 more = `<p class="edp-alt-head">No other section of ${escapeHtml(x.code)} fits without a clash. These subjects are open to you and fit:</p>
                     <ul>${alt.replacements.map(r => `<li><strong>${escapeHtml(r.code)}</strong> ${escapeHtml(r.title)} (${escapeHtml(r.units)} units): ${escapeHtml(fmtSection(r.group))}</li>`).join('')}</ul>
@@ -3132,7 +3090,7 @@ async function switchSection(btn) {
             btn.disabled = false; btn.dataset.armed = ''; btn.textContent = 'Switch';
             return;
         }
-        say(`Switched to ${data?.to_section ?? btn.dataset.switchSection}. Print the enrollment form again and have it signed again.`, 'success');
+        say(`Switched to ${data?.to_section ?? btn.dataset.switchSection}. Ask your adviser to print the enrollment form again and have it signed again.`, 'success');
     }
 
     // keep the page's copy in step, then redraw the panel with the new section
@@ -3152,7 +3110,7 @@ async function switchSection(btn) {
     const panelNow = document.querySelector(`.edp-panel[data-edp-request="${requestId}"]`);
     if (panelNow) panelNow.open = true;
     const note = panelNow?.querySelector('[data-switch-msg]') ?? panelNow?.querySelector('[data-edp-msg]');
-    if (note) { note.textContent = `Switched to ${btn.dataset.switchSection}. Print the enrollment form again and have it signed again: the old signed copy shows the old section.`; note.className = 'msg success'; }
+    if (note) { note.textContent = `Switched to ${btn.dataset.switchSection}. Ask your adviser to print the enrollment form again and have it signed again: the old signed copy shows the old section.`; note.className = 'msg success'; }
 }
 
 function edpResultPanel(request) {
@@ -3265,45 +3223,6 @@ document.addEventListener('change', (e) => {
 
 /* The requests drawn on the My requests page, so the Enrolment sheet button can find its request. */
 let REQUESTS_ON_PAGE = [];
-
-/* Builds and prints the Enrolment sheet of one approved request: its subjects with EDP codes, and for each a
-   couple of backup sections that do not clash with the rest of the plan (shared/js/schedule/backupsections.js). */
-function printEnrollmentSheet(requestId) {
-    const request = REQUESTS_ON_PAGE.find(r => String(r.id) === String(requestId));
-    if (!request || !window.EnrollmentSheet || !window.BackupSections) return;
-
-    const kept = (request.request_item ?? []).filter(i => i.status !== 'rejected' && i._section);
-    const plan = kept.map(i => ({ code: i.subject?.code ?? '', chosen: i._section.section, sections: i._allSections ?? [i._section] }));
-    const backups = window.BackupSections.backupsFor(plan, { timeOfDay: PREFS.timeOfDay ?? null });
-
-    const sheet = window.EnrollmentSheet.build({
-        items: kept.map(i => ({
-            code: i.subject?.code ?? '',
-            title: i.subject?.title ?? '',
-            units: i.subject?.units,
-            section: i._section,
-            backups: backups.get(i.subject?.code ?? '') ?? [],
-        })),
-    });
-
-    const w = window.open('', '_blank', 'width=900,height=1000');
-    if (!w) {
-        const msg = $('req-msg');
-        if (msg) { msg.textContent = 'The print window was blocked. Allow pop-ups for this site.'; msg.className = 'msg error'; }
-        return;
-    }
-    w.document.write(window.EnrollmentSheet.html(sheet, {
-        student: { name: [STUDENT?.first_name, STUDENT?.last_name].filter(Boolean).join(' '), id: STUDENT?.student_id },
-        program: programName(STUDENT),
-        college: window.CurriculogicPrograms?.collegeOf(STUDENT?.program_id, '') ?? '',
-        yearLevel: Number(STUDENT?.year_level) || null,
-        term: { number: request.requested_term, year: request.requested_year },
-        ref: window.CurriculogicRequestRef?.format(request.id, request.created_at) ?? '',
-    }));
-    w.document.close();
-    w.onload = () => { w.focus(); w.print(); };
-    setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* closed */ } }, 400);
-}
 
 /* Full-page status view (the "My requests" nav item) -- reuses the
    same fetchMyRequests() query the picker uses, rather than a second,
@@ -3546,17 +3465,8 @@ async function loadRequestHistory() {
 
                 ${RS.finalApproved(r) ? `
                     <div class="req-sheet">
-                        <button type="button" class="btn-accent" data-sheet="${r.id}">
-                            <i class="fa-solid fa-print" aria-hidden="true"></i> Enrolment sheet
-                        </button>
-                        <button type="button" class="btn-small" data-uc-form="${r.id}">
-                            <i class="fa-solid fa-file-lines" aria-hidden="true"></i> Print enrollment form
-                        </button>
-                        <span class="dim">The sheet is one page for the EDP office: your EDP codes, plus backup sections in case one is full.
-                            The enrollment form is the university's own form, filled in for you; print it again if you lose it,
-                            and again after you switch a section. Seats and conflicts are confirmed by the EDP office, not by this system.</span>
-                        <span class="msg" data-uc-form-msg role="status"></span>
-                        <span class="dim print-history" data-uc-form-history="${r.id}"></span>
+                        <span class="dim">Your adviser prints your enrollment form. Ask your adviser's office for a copy if you lose it, and again after you switch a section.
+                            Seats and conflicts are confirmed by the EDP office, not by this system.</span>
                     </div>` : ''}
                 ${RS.finalApproved(r) ? edpResultPanel(r) : ''}
                 ${RS.finalApproved(r) ? `

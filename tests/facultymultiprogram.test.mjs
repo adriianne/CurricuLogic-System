@@ -209,10 +209,10 @@ describe('Registrar: any programmes, no college rule (db/110)', () => {
     });
 });
 
-describe('Registrar: the Approved plans count follows the programme switch', () => {
+describe('Registrar: the Approved plans count covers every programme the Registrar covers', () => {
     const registrar = read('features/registrar/registrardashboard.js');
-    test('the "N of M" total and the partly-approved count are taken from the plans in the selected programme', () => {
-        assert.match(registrar, /const inScope = PROGRAM_SCOPE === 'all' \? ADV_PLANS : ADV_PLANS\.filter\(r => Number\(r\.student\?\.program_id\) === PROGRAM_SCOPE\);/);
+    test('the "N of M" total and the partly-approved count are taken from all the plans (the programme filter is in Students and Prospectus only)', () => {
+        assert.match(registrar, /const inScope = ADV_PLANS;/);
         assert.match(registrar, /const partial = inScope\.filter\(r => r\.status === 'partially_approved'\)\.length;/);
         assert.match(registrar, /\$\{list\.length\} of \$\{inScope\.length\} · \$\{partial\} partly approved/);
     });

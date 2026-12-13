@@ -6513,6 +6513,20 @@ async function openStudent(studentRowId) {
     loadStudentPlan(s, seq);
     loadStudentRecord(s, seq).then(list => renderStudentProgress(s, list, seq));
     loadStudentUnlocks(s, seq);
+    mountCreditList(s);
+}
+
+/* The credited subjects of this student (db/150). The Dean only sees them and can ask the Registrar to revoke one. */
+function mountCreditList(s) {
+    const host = $('detail-credit-body');
+    const C = window.CurriculogicCredits;
+    if (!host || !C) return;
+    host.innerHTML = '';
+    const box = document.createElement('div');
+    host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
+    const sample = [{ id: 1, subject_id: 1, origin_kind: 'school', origin_name: 'Cebu Institute of Technology', old_code: 'IT 101', old_title: 'Introduction to Computing',
+        grade_number: 1.75, reason: 'Transcript from the old school checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null }];
+    C.mount({ api: PREVIEW ? C.memoryApi({ credits: sample, type: 'transferee' }) : C.supabaseApi(supabase), studentId: s.id, container: box, role: 'dept' });
 }
 
 /* Force unlock (db/135): the locked subjects of this student, as the engine sees them this term. */
@@ -6678,7 +6692,7 @@ async function loadStudentRecord(s, seq) {
     } else {
         const { data, error } = await supabase
             .from('academic_record')
-            .select('id, subject_id, grade, grade_points, status, taken_term, taken_year, subject:subject_id (code, title, units)')
+            .select('id, subject_id, grade, grade_points, status, record_source, taken_term, taken_year, subject:subject_id (code, title, units)')
             .eq('student_id', s.id)
             .order('taken_year', { ascending: true })
             .order('taken_term', { ascending: true });
@@ -6735,7 +6749,7 @@ async function loadStudentRecord(s, seq) {
                         </tr>
                     </thead>
                     <tbody>${g.rows.map((r) => {
-                        const [chipClass, chipText] = RG.chipFor(r.status);
+                        const [chipClass, chipText] = RG.chipFor(r.status, r);
                         const shown = r.status === 'DROPPED' ? null : RG.pick([r]);
                         return `
                         <tr>

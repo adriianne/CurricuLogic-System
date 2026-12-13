@@ -510,7 +510,6 @@
                         <div class="prof-pills">
                             <span class="pill info"><i class="fa-solid fa-user-graduate" aria-hidden="true"></i> Faculty adviser</span>
                             <span id="d-status"><span class="skeleton"></span></span>
-                            <span class="pill info" id="prof-program-pill" hidden></span>
                         </div>
                         <p class="photo-actions">
                             <button type="button" class="btn-link" id="photo-remove" hidden>Remove photo</button>
@@ -557,16 +556,12 @@
                                     <dd id="d-dept"><span class="skeleton"></span></dd>
                                 </div>
                                 <div class="detail">
-                                    <dt>Programme</dt>
-                                    <dd id="d-program"><span class="skeleton"></span></dd>
-                                </div>
-                                <div class="detail">
                                     <dt>Role</dt>
                                     <dd>Faculty Staff</dd>
                                 </div>
                             </dl>
                             <p class="prof-note">
-                                Name, email, employee ID, department and programme are held in college
+                                Name, email, employee ID and department are held in college
                                 records and cannot be edited here. To correct any of them,
                                 contact the System Administrator.
                             </p>
@@ -597,7 +592,8 @@
                     </section>
                 </div>
 
-            </section>
+            <div class="sp-host" id="prof-extra"></div>
+</section>
 
         </div>
 
@@ -616,6 +612,7 @@
 <script src="../../shared/js/app/programs.js"></script>
 <script src="../../shared/js/app/programswitch.js"></script>
 <script src="../../shared/js/enrolment/requeststatus.js"></script>
+<script src="../../shared/js/enrolment/overload.js"></script>
 <script src="../../shared/engine/engine.js"></script>
 <script src="../../shared/js/enrolment/unlocks.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
@@ -639,6 +636,7 @@
 <script src="../../shared/js/app/motion.js"></script>
 <script src="../../shared/js/records/dashboardsummary.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/staffprofile.js"></script>
 <script src="../../shared/js/app/onboarding.js"></script>
 <script src="facultydashboard.js"></script>
 </body>

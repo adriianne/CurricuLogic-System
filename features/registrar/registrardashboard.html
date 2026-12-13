@@ -76,15 +76,6 @@
 
             <span class="topbar-title" id="topbar-title">Dashboard</span>
             <span class="topbar-term" id="topbar-term">1st Sem · AY 2023–2024</span>
-            <!-- The programme this account is assigned to. Read-only: one account,
-                 one programme. Same field as the Department header; filled in
-                 by paintProgramField() in the dashboard script. -->
-            <label class="topbar-program" id="topbar-program-wrap">
-                <span class="topbar-program-label">Programme</span>
-                <input type="text" id="topbar-program" class="topbar-program-field" value="—"
-                    readonly tabindex="-1" aria-label="Programme this account belongs to">
-            </label>
-
             <div class="topbar-user">
                 <span class="avatar" id="avatar">–</span>
                 <span class="user-meta">
@@ -252,6 +243,18 @@
                     </p>
                 </div>
 
+                <!-- The programme filter. Not in the top bar: it moves into this slot on Students and into the Prospectus slot
+                     (placeProgramFilter in the dashboard script), and is hidden on every other tab. -->
+                <div class="prog-slot" id="prog-slot-students">
+                    <div class="prog-filter" id="prog-filter" hidden>
+                        <label class="topbar-program" id="topbar-program-wrap">
+                            <span class="topbar-program-label">Programme</span>
+                            <input type="text" id="topbar-program" class="topbar-program-field" value="—"
+                                readonly tabindex="-1" aria-label="Programme this account belongs to">
+                        </label>
+                    </div>
+                </div>
+
                 <div id="student-msg" class="msg" role="status"></div>
 
                 <section class="card">
@@ -352,7 +355,22 @@
                     </section>
                 </div>
 
-                <section class="card">
+                <div class="stu-tabs" role="tablist" aria-label="This student's record" id="detail-tabs">
+                    <button type="button" role="tab" id="tab-grades" aria-controls="panel-grades" aria-selected="true" data-stu-tab="grades">Grades</button>
+                    <button type="button" role="tab" id="tab-audit" aria-controls="panel-audit" aria-selected="false" data-stu-tab="audit" tabindex="-1">Degree audit</button>
+                    <button type="button" role="tab" id="tab-credits" aria-controls="detail-credit-card" aria-selected="false" data-stu-tab="credits" tabindex="-1" hidden>Type &amp; credits <span class="tab-dot" id="tab-credits-dot" hidden title="Needs the Registrar"></span></button>
+                    <button type="button" class="btn-small stu-reveal" id="credits-reveal" hidden>Transferee, shiftee or returnee? Set the type or add credits</button>
+                </div>
+
+                <section class="card" id="panel-grades" role="tabpanel" aria-labelledby="tab-grades">
+                    <div class="card-head">
+                        <span class="card-title">Grades</span>
+                        <span class="card-note" id="detail-record-count"></span>
+                    </div>
+                    <div class="card-body" id="detail-record-body"></div>
+                </section>
+
+                <section class="card" id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden>
                     <div class="card-head">
                         <span class="card-title">Degree audit</span>
                         <span class="card-note" id="detail-audit-note"></span>
@@ -360,12 +378,12 @@
                     <div class="card-body" id="detail-audit-body"></div>
                 </section>
 
-                <section class="card">
+                <section class="card" id="detail-credit-card" role="tabpanel" aria-labelledby="tab-credits" hidden>
                     <div class="card-head">
-                        <span class="card-title">Grades</span>
-                        <span class="card-note" id="detail-record-count"></span>
+                        <span class="card-title">Student type and credits</span>
+                        <span class="card-note" id="detail-credit-note">Subjects passed somewhere else</span>
                     </div>
-                    <div class="card-body" id="detail-record-body"></div>
+                    <div class="card-body" id="detail-credit-body"></div>
                 </section>
 
             </section>
@@ -380,6 +398,8 @@
                         subjects and prerequisites are authored by Department Staff.
                     </p>
                 </div>
+
+                <div class="prog-slot" id="prog-slot-prospectus"></div>
 
                 <section class="card">
                     <div class="card-head">
@@ -429,7 +449,6 @@
                         <div class="prof-pills">
                             <span class="pill info"><i class="fa-solid fa-stamp" aria-hidden="true"></i> Registrar staff</span>
                             <span id="d-status"><span class="skeleton"></span></span>
-                            <span class="pill info" id="prof-program-pill" hidden></span>
                         </div>
                         <p class="photo-actions">
                             <button type="button" class="btn-link" id="photo-remove" hidden>Remove photo</button>
@@ -471,16 +490,12 @@
                                     <dd class="mono" id="d-email"><span class="skeleton"></span></dd>
                                 </div>
                                 <div class="detail">
-                                    <dt>Programme</dt>
-                                    <dd id="d-program"><span class="skeleton"></span></dd>
-                                </div>
-                                <div class="detail">
                                     <dt>Role</dt>
                                     <dd>Registrar Staff</dd>
                                 </div>
                             </dl>
                             <p class="prof-note">
-                                Name, email, employee ID and programme are held in college
+                                Name, email and employee ID are held in college
                                 records and cannot be edited here. To correct any of them,
                                 contact the System Administrator.
                             </p>
@@ -511,7 +526,8 @@
                     </section>
                 </div>
 
-            </section>
+            <div class="sp-host" id="prof-extra"></div>
+</section>
 
         </div>
 
@@ -531,8 +547,10 @@
 <script src="../../shared/js/app/programmanager.js"></script>
 <script src="../../shared/js/app/programswitch.js"></script>
 <script src="../../shared/js/enrolment/requeststatus.js"></script>
+<script src="../../shared/js/enrolment/overload.js"></script>
 <script src="../../shared/js/enrolment/requestref.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
+<script src="../../shared/js/records/credits.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>
 <script src="../../shared/engine/engine.js"></script>
 <script src="../../shared/js/enrolment/unlocks.js"></script>
@@ -555,6 +573,7 @@
 <script src="../../shared/js/app/motion.js"></script>
 <script src="../../shared/js/records/dashboardsummary.js"></script>
 <script src="../../shared/js/app/theme.js"></script>
+<script src="../../shared/js/app/staffprofile.js"></script>
 <script src="../../shared/js/app/onboarding.js"></script>
 <script src="../../shared/js/app/termcontrol.js"></script>
 <script src="registrardashboard.js"></script>

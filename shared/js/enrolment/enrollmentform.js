@@ -214,7 +214,7 @@ function page1(data, sheet) {
 }
 
 function page2(data) {
-    const { student = {} } = data;
+    const { student = {}, lastSchool = '' } = data;
     const addr = (title) => `
       <div class="addr"><h4>${title}</h4>
         <div class="al"><i>&nbsp;</i><span>(House Number)</span><span>(Street)</span></div>
@@ -255,6 +255,7 @@ function page2(data) {
   ${line('Elementary', '')}
   ${line('Secondary', '')}
   <p class="small">COLLEGE/UNIVERSITY last attended other than UC (for transferee only).</p>
+  ${lastSchool ? line('College/University', lastSchool) : ''}
   <div class="two"><div><span class="val"></span><small>Course/Program</small></div><div class="lastsem">${line('Last Semester Attended', '')}${line('Date Graduated', '')}</div></div>
   ${line('<b>Extra Curricular Activities</b>', '')}
 
@@ -446,12 +447,20 @@ async function loadApprovedForm(supabase, requestId, helpers = {}) {
             : [],
     }));
 
+    // A transferee: the school(s) the student's credited subjects came from fill the "last attended" line (db/150). Left empty if there is none,
+    // or if the credit table is not there yet.
+    let lastSchool = '';
+    const { data: credits } = await supabase.from('subject_credit').select('origin_name')
+        .eq('student_id', req.student.id).eq('origin_kind', 'school').is('revoked_at', null);
+    if (credits?.length) lastSchool = [...new Set(credits.map(c => String(c.origin_name ?? '').trim()).filter(Boolean))].join(', ');
+
     const programs = window.CurriculogicPrograms;
     return {
         ok: true,
         requestId: req.id,
         data: {
             student: req.student,
+            lastSchool,
             items,
             term: { number: req.requested_term, year: req.requested_year },
             ref: window.CurriculogicRequestRef?.format(req.id, req.created_at) ?? '',

@@ -245,18 +245,24 @@ describe('a revised copy after a section switch (db/091)', () => {
     });
 });
 
-describe('the student can print the form again (lost copy, or after a switch)', () => {
+describe('the student cannot print: the adviser prints the form (the student Print buttons were removed 12 Dec)', () => {
     const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-    test('the student page loads the form script and has a button on every approved request', () => {
-        assert.match(read('features/student/studentdashboard.html'), /enrolment\/enrollmentform\.js/);
+    test('the student page has no print button, no print window and no print history', () => {
         const js = read('features/student/studentdashboard.js');
-        assert.ok(js.includes('data-uc-form="${r.id}"'));
-        assert.ok(js.includes('EnrollmentForm.printApprovedRequest(supabase, btn.dataset.ucForm)'));
+        for (const gone of ['data-uc-form', 'data-sheet', 'printUcForm', 'printEnrollmentSheet', 'EnrollmentForm.printApprovedRequest', 'Print enrollment form', 'Enrolment sheet</button>', 'w.print()', 'loadUcFormHistory', 'data-uc-form-history']) assert.ok(!js.includes(gone), gone);
+        assert.ok(js.includes('Your adviser prints your enrollment form.'));
+    });
+    test('My prospectus gives the grid no print details, so it has no Print curriculum button for a student', () => {
+        const js = read('features/student/studentdashboard.js');
+        assert.ok(js.includes('ProspectusGrid.render(supabase, pid, body, sm, null, null)'));
+        assert.ok(js.includes('ProspectusGrid.render(null, null, body, sm, kb, null)'));          // the preview page too
+        assert.ok(!js.includes('effective:'));                                                    // nothing passes the print details any more
     });
 
-    test('after a switch the student is told to print again and get it signed again', () => {
+    test('after a switch the student is told to ask the adviser to print again and get it signed again', () => {
         const js = read('features/student/studentdashboard.js');
-        assert.equal((js.match(/Print the enrollment form again and have it signed again/g) ?? []).length, 2);
+        assert.equal((js.match(/Ask your adviser to print the enrollment form again and have it signed again/g) ?? []).length, 2);
+        assert.ok(!js.includes('Print the enrollment form again'));
         assert.ok(!js.includes('Write its EDP code on your form'));
         assert.ok(!js.includes('Write the new EDP code on your form'));
     });
@@ -317,10 +323,9 @@ describe('the record of prints (db/092)', () => {
         assert.ok(many.indexOf('printMany(') < many.indexOf('logPrint('), 'the forms open first, the records are written after');
     });
 
-    test('Faculty, Registrar and the student page each show the line', () => {
+    test('Faculty and Registrar each show the line', () => {
         assert.ok(read('features/faculty/facultydashboard.js').includes('data-print-history'));
         assert.ok(read('features/registrar/registrardashboard.js').includes('data-print-history'));
-        assert.ok(read('features/student/studentdashboard.js').includes('data-uc-form-history'));
     });
 
     test('db/092: a log table nobody can touch directly, and two functions that check who is asking', () => {

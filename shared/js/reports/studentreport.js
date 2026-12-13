@@ -41,13 +41,14 @@ function build({ student = {}, program = null, curriculum = '', totalUnits = 0, 
     const retaken = [...failedKeys].filter((k) => passedKeys.has(k));
     const stillFailed = [...failedKeys].filter((k) => !passedKeys.has(k));
 
-    // the average of the passing attempts' grade points, weighted by units
+    // the average of the passing attempts' grade points, weighted by units. Credited subjects (CRD, db/150) are left out of it.
+    const earnedKeys = new Set(recs.filter((r) => r.status === 'PASSED' && r.record_source !== 'credited').map(key));
     let weighted = 0;
     let weight = 0;
     let numeric = true;
-    for (const k of passedKeys) {
-        const best = RG.pick(recs.filter((r) => key(r) === k));
-        const row = recs.filter((r) => key(r) === k && r.status === 'PASSED')[0];
+    for (const k of earnedKeys) {
+        const best = RG.pick(recs.filter((r) => key(r) === k && r.record_source !== 'credited'));
+        const row = recs.filter((r) => key(r) === k && r.status === 'PASSED' && r.record_source !== 'credited')[0];
         const pts = Number(best?.grade);
         if (!best || !Number.isFinite(pts)) { numeric = false; break; }
         const u = Number(row?.units) || 0;
@@ -68,7 +69,7 @@ function build({ student = {}, program = null, curriculum = '', totalUnits = 0, 
                 title: r.subject_title ?? '',
                 units: Number(r.units) || 0,
                 grade: shown ? shown.grade : '',
-                status: RG.chipFor(r.status)[1],
+                status: RG.chipFor(r.status, r)[1],
             };
         }),
     }));

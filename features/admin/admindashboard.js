@@ -160,6 +160,7 @@ function showView(name) {
     if (title) title.textContent = VIEWS[name];
 
     shell?.classList.remove('nav-open');
+    if (name === 'profile') PROFILE_EXTRA?.render();
 
     if (name === 'staff') {
         // A dashboard tile opens this page for one role (#staff/faculty). Without a choice the filter stays as it was.
@@ -1442,7 +1443,7 @@ function openBulkDialog() {
     $('bulk-dlg-title').textContent = `Set programmes for ${picked.length} ${cfg.noun} account${picked.length === 1 ? '' : 's'}`;
     $('bulk-dlg-sub').textContent = cfg.oneCollege
         ? 'Faculty can cover programmes from one college only. Someone who cannot take the change is skipped, with the reason.'
-        : 'A registrar can cover programmes from any college. A programme with its two registrars already is skipped for the rest.';
+        : 'A registrar can cover programmes from any college.';
     document.querySelectorAll('input[name="bulk-mode"]').forEach(r => { r.checked = r.value === 'add'; r.disabled = false; });
     $('bulk-dlg-cancel').textContent = 'Cancel';
     $('bulk-dlg-preview').hidden = true;
@@ -1801,6 +1802,14 @@ async function createAccount() {
         if (password !== confirm) return showMsg(boxId, 'The two passwords do not match.');
     }
 
+    // A transferee or a shiftee (db/153): the type is set right after the account is made. A shiftee names the programme they came from.
+    const typeChoice = role === 'student' ? ($('a-declared-path')?.value ?? 'existing') : 'existing';
+    const background = (typeChoice === 'transferee' || typeChoice === 'shiftee') ? typeChoice : null;
+    const previousProgram = background === 'shiftee' ? ($('a-previous-program')?.value ?? '').replace(/\s+/g, ' ').trim() : '';
+    if (background === 'shiftee' && (previousProgram.length < 2 || previousProgram.length > 120)) {
+        return showMsg(boxId, 'Name the programme the student shifted from (2 to 120 characters).');
+    }
+
     const btn = $('create-account');
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Creating…';
@@ -1831,7 +1840,8 @@ async function createAccount() {
         // what the bulk-upload path uses. create_staff_account was staff-only
         // and required an employee ID unconditionally, which is why this form
         // could never create a student even once the role were selectable.
-        const declaredPath = $('a-declared-path')?.value ?? 'existing';
+        // Transferee and shiftee are saved as "existing" (the account's path is only new or existing); the type itself is set right after.
+        const declaredPath = background ? 'existing' : (typeChoice || 'existing');
 
         const params = {
             p_first_name: first,
@@ -1877,12 +1887,22 @@ async function createAccount() {
                 : ` Curriculum ${curriculumYear} was set.`;
         }
 
+        // The student type (transferee or shiftee), set on the account that was just created.
+        let backgroundNote = '';
+        if (role === 'student' && background) {
+            const { error: bgErr } = await supabase.rpc('set_student_background',
+                { p_student_id: data?.student_id ?? studentId, p_type: background, p_previous_program: background === 'shiftee' ? previousProgram : null });
+            backgroundNote = bgErr
+                ? ` The type ${background} could not be set (the Registrar can set it): ${bgErr.message}`
+                : ` Marked as a ${background}.`;
+        }
+
         clearCreateForm();
         let assigned = data?.employee_id ? ` Employee ID: ${data.employee_id}.`
             : (role === 'student' && !studentId && data?.student_id)
                 ? ` Student ID ${data.student_id} was assigned (they sign in with uc-${data.student_id}).`
                 : '';
-        assigned += curriculumNote + middleNote;
+        assigned += curriculumNote + backgroundNote + middleNote;
         if (sendLink) {
             // The account exists whatever happens next, so a failed email is
             // reported on its own and never as a failed creation.
@@ -1957,12 +1977,21 @@ function fillDepartmentFromProgramme(onlyIfEmpty) {
 }
 $('a-program')?.addEventListener('change', () => fillDepartmentFromProgramme(false));
 
+/* "Shifted from" is asked only when the student type is Shiftee. */
+function updatePreviousProgramField() {
+    const wrap = $('a-previous-program-wrap');
+    if (wrap) wrap.hidden = !($('a-role')?.value === 'student' && $('a-declared-path')?.value === 'shiftee');
+}
+$('a-declared-path')?.addEventListener('change', updatePreviousProgramField);
+
 function clearCreateForm() {
     ['a-first-name', 'a-middle-name', 'a-last-name', 'a-email', 'a-employee-id', 'a-student-id', 'a-department', 'a-password', 'a-confirm']
         .forEach(id => { const el = $(id); if (el) el.value = ''; });
 
         const dp = $('a-declared-path');
         if (dp) dp.value = 'new';
+        const pp = $('a-previous-program');
+        if (pp) pp.value = '';
 
     $('a-role').value = 'faculty';
     updateRoleFields();
@@ -1986,6 +2015,7 @@ function updateRoleFields() {
     $('a-curriculum-year-wrap').hidden = !isStudent;
     fillCurriculumYears();
     $('a-declared-path-wrap').hidden   = !isStudent;
+    updatePreviousProgramField();
     $('a-program-wrap').hidden         = false;
     // A student's department is not used; their programme is what matters.
     $('a-department-wrap').hidden      = isStudent;
@@ -2052,7 +2082,8 @@ document.querySelectorAll('#view-accounts input').forEach((input) => {
 
 const BULK_HEADERS = [
     'first_name', 'middle_name', 'last_name', 'email', 'role',
-    'employee_id', 'student_id', 'program_code', 'department', 'year_level', 'curriculum_year', 'password', 'username'
+    'employee_id', 'student_id', 'program_code', 'department', 'year_level', 'curriculum_year', 'password', 'username',
+    'student_type', 'previous_program'   // optional (db/153): transferee or shiftee, and the programme a shiftee came from
 ];
 
 const VALID_ROLES = ['student', 'faculty', 'registrar', 'department', 'admin'];
@@ -2164,6 +2195,8 @@ function downloadBulkTemplate() {
         { wch: 16 },  // curriculum_year
         { wch: 15 },  // password
         { wch: 15 },  // username
+        { wch: 14 },  // student_type
+        { wch: 26 },  // previous_program
     ];
 
     // Create workbook
@@ -2407,6 +2440,19 @@ function checkBulkRows(rows) {
             base.curriculumYear = cy.value;
         }
 
+        // A transferee or a shiftee (db/153): left blank for everyone else. The type is set right after the account is created.
+        const typeText = String(r.student_type ?? '').trim().toLowerCase();
+        if (typeText && typeText !== 'regular') {
+            if (role !== 'student') { fail('Student type is only for students.'); continue; }
+            if (typeText !== 'transferee' && typeText !== 'shiftee') { fail('Student type must be transferee, shiftee or blank.'); continue; }
+            base.studentType = typeText;
+            if (typeText === 'shiftee') {
+                const prev = String(r.previous_program ?? '').replace(/\s+/g, ' ').trim();
+                if (prev.length < 2 || prev.length > 120) { fail('A shiftee needs the programme they shifted from (2 to 120 characters) in previous_program.'); continue; }
+                base.previousProgram = prev;
+            }
+        }
+
         // A free-text label only (db/030 retired the department-text-to-college matching).
         const dep = resolveDepartment(role, department);
         if (dep.error) { fail(dep.error); continue; }
@@ -2487,6 +2533,7 @@ const BULK_COLUMNS = [
     ['role', 'Role', 'w-role'], ['program_code', 'Programme', 'w-short'], ['student_id', 'Student ID', 'w-id'],
     ['year_level', 'Year', 'w-tiny'], ['curriculum_year', 'Curriculum', 'w-short'], ['department', 'Department', 'w-name'],
     ['password', 'Password', 'w-name'], ['employee_id', 'Employee ID', 'w-id'], ['username', 'Username', 'w-name'],
+    ['student_type', 'Type', 'w-short'], ['previous_program', 'Shifted from', 'w-name'],
 ];
 
 /* The choices of a row's Curriculum box: the active curriculum, plus every year that exists for THAT row's programme.
@@ -2736,6 +2783,12 @@ async function commitBulk(fileName, bad) {
                     const { error: mnErr } = await supabase.rpc('set_student_middle_name',
                         { p_student_id: data?.student_id ?? row.studentId, p_middle: row.middle });
                     if (mnErr) row.curriculumNote = (row.curriculumNote ? row.curriculumNote + ' ' : '') + 'Middle name not saved: ' + mnErr.message;
+                }
+                // A transferee or a shiftee: the type, on the account that was just created (db/153).
+                if (row.role === 'student' && row.studentType) {
+                    const { error: bgErr } = await supabase.rpc('set_student_background',
+                        { p_student_id: data?.student_id ?? row.studentId, p_type: row.studentType, p_previous_program: row.studentType === 'shiftee' ? row.previousProgram : null });
+                    if (bgErr) row.curriculumNote = (row.curriculumNote ? row.curriculumNote + ' ' : '') + 'The type ' + row.studentType + ' was not saved (the Registrar can set it): ' + bgErr.message;
                 }
                 // The curriculum the student started under, when the row names one (the account starts on the active one).
                 if (row.role === 'student' && row.curriculumYear) {
@@ -3842,7 +3895,7 @@ async function loadSignIns() {
 
 async function loadUsers() {
     const body = $('logs-users-body');
-    if (body) body.innerHTML = logsLoading();
+    if (body && !LIVE_QUIET) body.innerHTML = logsLoading();
     const [signIns] = await Promise.all([loadSignIns(), loadStopLog(), loadStaff(), loadStudents()]);
     LOGS.signIns = signIns;
     LOGS.users = SL.buildUsers({
@@ -3964,7 +4017,7 @@ function renderUsers() {
 
 async function loadAccountsLog() {
     const body = $('logs-accounts-body');
-    if (body) body.innerHTML = logsLoading();
+    if (body && !LIVE_QUIET) body.innerHTML = logsLoading();
 
     let rows = [];
     if (PREVIEW) rows = PREVIEW_STOPS;
@@ -3972,7 +4025,7 @@ async function loadAccountsLog() {
         const { data, error } = await supabase.from('account_stop_log')
             .select('seq, role, target_id, action, reason, actor_id, created_at')
             .order('seq', { ascending: false }).limit(100);
-        if (error) { console.warn('logs: accounts failed:', error.message); if (body) body.innerHTML = logsEmpty('Could not load this log.'); return; }
+        if (error) { console.warn('logs: accounts failed:', error.message); if (body && !LIVE_QUIET) body.innerHTML = logsEmpty('Could not load this log.'); return; }
         rows = data ?? [];
     }
 
@@ -4009,7 +4062,7 @@ async function loadAccountsLog() {
 
 async function loadUploadsLog() {
     const body = $('logs-uploads-body');
-    if (body) body.innerHTML = logsLoading();
+    if (body && !LIVE_QUIET) body.innerHTML = logsLoading();
 
     let rows = [];
     const admins = new Map();
@@ -4018,7 +4071,7 @@ async function loadUploadsLog() {
         const { data, error } = await supabase.from('bulk_upload_history')
             .select('id, admin_id, file_name, total_rows, success_count, failed_count, created_at')
             .order('created_at', { ascending: false }).limit(100);
-        if (error) { console.warn('logs: uploads failed:', error.message); if (body) body.innerHTML = logsEmpty('Could not load this log.'); return; }
+        if (error) { console.warn('logs: uploads failed:', error.message); if (body && !LIVE_QUIET) body.innerHTML = logsEmpty('Could not load this log.'); return; }
         rows = data ?? [];
         const ids = [...new Set(rows.map(r => r.admin_id).filter(Boolean))];
         if (ids.length) {
@@ -4217,7 +4270,11 @@ function setLogsTab(name) {
 
 /* ---- Activity: who did what, from audit_log (search, filter, export) ---- */
 
-const ACT = { page: 0, total: 0, rows: [], seq: 0 };
+/* True while the live refresh reloads a log in the background: no loading spinner, nothing wiped on an error. */
+let LIVE_QUIET = false;
+let LIVE_LOGS = null;
+let LIVE_BACKUP = null;
+const ACT = { page: 0, total: 0, rows: [], seq: 0, fresh: new Set() };
 const ACT_PAGE = 25;
 const ACT_EXPORT_MAX = 5000;
 let activityReady = false;
@@ -4278,7 +4335,7 @@ function renderActivity() {
         <thead><tr><th>When</th><th>Who</th><th>What happened</th><th>Area</th><th>Change</th></tr></thead>
         <tbody>${ACT.rows.map((r) => {
             const who = SL.splitPerson(logsPerson(r.actor_id, r.actor_role));
-            return `<tr>
+            return `<tr${ACT.fresh.has(r.id) ? ' class="row-new"' : ''}>
                 <td>${escapeHtml(logsWhen(r.created_at))}<br><span class="dim">${escapeHtml(SL.agoLabel(r.created_at))}</span></td>
                 <td><strong>${escapeHtml(who.name)}</strong><br><span class="dim">${escapeHtml(SL.roleLabel(r.actor_role))}</span></td>
                 <td><span class="pill ${SL.actionTone(r.action)}">${escapeHtml(SL.actionLabel(r.action))}</span></td>
@@ -4318,13 +4375,16 @@ async function loadActivity() {
     }
     if (PREVIEW || !supabase) { if (body) body.innerHTML = logsEmpty('The activity log needs the live database.'); return; }
     const seq = ++ACT.seq;
-    if (body) body.innerHTML = logsLoading();
+    if (body && !LIVE_QUIET) body.innerHTML = logsLoading();
     const from = ACT.page * ACT_PAGE;
     const filter = await activityFilter();
     const { data, error, count } = await activityQuery(filter, ACT_COLUMNS, { count: 'exact' }).range(from, from + ACT_PAGE - 1);
     if (seq !== ACT.seq) return;                       // a newer choice replaced this one while it loaded
-    if (error) { console.warn('logs: activity failed:', error.message); if (body) body.innerHTML = logsEmpty('Could not load the activity log.'); return; }
+    if (error) { console.warn('logs: activity failed:', error.message); if (body && !LIVE_QUIET) body.innerHTML = logsEmpty('Could not load the activity log.'); return; }
+    // A background reload marks the entries that were not on the screen before, so they can be seen arriving.
+    const known = new Set(ACT.rows.map((r) => r.id));
     ACT.rows = data ?? [];
+    ACT.fresh = LIVE_QUIET && known.size ? new Set(ACT.rows.filter((r) => !known.has(r.id)).map((r) => r.id)) : new Set();
     ACT.total = count ?? ACT.rows.length;
     await logsLearnPeople(ACT.rows.map((r) => r.actor_id));
     if (seq !== ACT.seq) return;
@@ -4419,7 +4479,7 @@ function sampleBackupLines() {
     const day = 24 * hour;
     const file = (ago) => `curriculogic-backup-${new Date(now - ago).toISOString().slice(0, 10)}-1030.json`;
     const row = (ago, kind, result, more = {}) => ({ at: now - ago, actorId: SAMPLE_ACTOR, kind, result, tables: null, rows: null, bytes: null, fileName: null, checksum: null, reason: null, ...more });
-    const made = (ago, rows, bytes, checksum) => ({ tables: 34, rows, bytes, fileName: file(ago), checksum });
+    const made = (ago, rows, bytes, checksum) => ({ tables: 36, rows, bytes, fileName: file(ago), checksum });
     return [
         row(1 * hour, 'check', 'complete', made(2 * hour, 9412, 3250000, '9f2c41ab7d03e65c11aa')),
         row(2 * hour, 'backup', 'completed', made(2 * hour, 9412, 3250000, '9f2c41ab7d03e65c11aa')),
@@ -4634,6 +4694,15 @@ async function checkBackupFile(file) {
 }
 
 function initBackup() {
+    if (!LIVE_BACKUP && window.CurriculogicLive && $('live-backup')) {
+        // The two history cards: a backup or a file check made in another window shows up here by itself.
+        LIVE_BACKUP = window.CurriculogicLive.create({
+            host: $('live-backup'), key: 'backup',
+            tick: async () => { if (!PREVIEW && supabase) await loadLastBackup(); },
+            isOn: () => !$('view-backup')?.hidden,
+            isBusy: () => backupRunning,
+        });
+    }
     if (!backupInitialized) {
         backupInitialized = true;
         $('backup-create')?.addEventListener('click', createBackup);
@@ -4672,9 +4741,38 @@ function initLogs() {
         tile?.addEventListener('click', pickActive);
         tile?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickActive(); } });
     }
+    if (!LIVE_LOGS && window.CurriculogicLive && $('live-logs')) {
+        LIVE_LOGS = window.CurriculogicLive.create({
+            host: $('live-logs'), key: 'logs', tick: liveLogsTick,
+            isOn: () => !$('view-logs')?.hidden,
+            isBusy: liveLogsBusy,
+            minSeconds: () => (LOGS.tab === 'users' ? 15 : 0),     // the account list is a heavier reload
+        });
+    }
     // The summary tiles are on every tab; the open tab loads its own table.
     loadHealthData().then(() => renderLogsStats());
     setLogsTab(LOGS.tab);
+    LIVE_LOGS?.wake();
+}
+
+/* The background reload of System logs: the summary tiles and the open tab, quietly (no spinner, filters and page kept). The
+   Activity list is reloaded only on its first page, because new entries appear on top and would push a later page. */
+async function liveLogsTick() {
+    if (PREVIEW || !supabase) return;
+    const tab = LOGS.tab;
+    if (!['users', 'activity', 'uploads'].includes(tab)) return;
+    if (tab === 'activity' && ACT.page > 0) return;
+    LIVE_QUIET = true;
+    try {
+        await loadHealthData().then(() => renderLogsStats());
+        await LOGS_TAB_LOADERS[tab]();
+    } finally { LIVE_QUIET = false; }
+}
+
+/* A round is skipped while someone is typing or choosing in the logs page (the live bar's own choice does not count). */
+function liveLogsBusy() {
+    const a = document.activeElement;
+    return !!a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !!a.closest('#view-logs') && !a.closest('.live-bar');
 }
 
 
@@ -4738,6 +4836,25 @@ async function startOnboarding() {
     window.addEventListener('hashchange', async () => { ONBOARDING_FACTS = await loadOnboardingFacts(); ONBOARDING?.refresh(); });
 }
 
+/* The richer Profile tab: tasks, programmes, security, preferences, help (shared/js/app/staffprofile.js). It is drawn each time
+   the Profile tab opens, from what this page already knows. */
+let PROFILE_USER = null;
+let PROFILE_EXTRA = null;
+function startProfileExtras(user) {
+    PROFILE_USER = user ?? { created_at: '2026-10-02T08:00:00Z', last_sign_in_at: new Date().toISOString() };    // the preview has no sign-in
+    PROFILE_EXTRA = window.CurriculogicProfile?.mount({
+        role: 'admin', host: $('prof-extra'),
+        getUser: () => PROFILE_USER,
+        getProgrammes: () => PROGRAMS.map(p => ({ code: p.code, name: p.name, college: p.college })),
+        tour: () => ONBOARDING?.start(),
+        signOutEverywhere: async () => {
+            if (supabase) await supabase.auth.signOut({ scope: 'global' });
+            sessionStorage.clear();
+            window.location.href = LOGIN_PAGE;
+        },
+    });
+}
+
 (async function init() {
 
     if (previewRequested()) {
@@ -4745,6 +4862,7 @@ async function startOnboarding() {
         ADMIN = PREVIEW_ADMIN;
         document.body.classList.add('is-preview');
         renderProfile(ADMIN, PREVIEW_ADMIN.email);
+        startProfileExtras(null);
         renderNotice(ADMIN);
         await loadStaff();
         await loadStudents();
@@ -4789,6 +4907,7 @@ async function startOnboarding() {
 
     ADMIN = admin;
     renderProfile(admin, session.user.email);
+    startProfileExtras(session.user);
     loadPhoto();
     syncEmailFromAuth(session.user.email);
     renderNotice(admin);

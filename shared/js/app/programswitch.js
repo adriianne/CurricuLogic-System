@@ -37,7 +37,7 @@ function labelFor(choice, options) {
     const list = options || [];
     if (choice === ALL) return 'All programmes (' + list.length + ')';
     const hit = list.find(o => Number(o.id) === Number(choice));
-    return hit ? hit.code : 'All programmes (' + list.length + ')';
+    return hit ? (hit.name || hit.code) : 'All programmes (' + list.length + ')';     // the full programme name; the code only when there is no name
 }
 
 function esc(s) {
@@ -100,8 +100,7 @@ function create(cfg) {
         const menu = host.querySelector('.pswitch-menu');
         const row = (value, code, name, on) =>
             '<li role="option" tabindex="-1" data-psw="' + esc(value) + '" aria-selected="' + on + '" class="pswitch-opt' + (on ? ' is-on' : '') + '">' +
-                '<span class="pswitch-code">' + esc(code) + '</span>' +
-                (name ? '<span class="pswitch-name">' + esc(name) + '</span>' : '') +
+                '<span class="pswitch-title">' + esc(name || code) + '</span>' +
                 (on ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : '') +
             '</li>';
         menu.innerHTML = (allowAll ? row(ALL, 'All my programmes', '', choice === ALL) : '') +

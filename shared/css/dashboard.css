@@ -5138,3 +5138,108 @@ html[data-theme="dark"] .ov-why { background: rgba(251, 191, 36, 0.16); color: #
 /* History: take a decision back for a few minutes */
 .rq-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0.6rem 0 0; padding-top: 0.6rem; border-top: 1px dashed var(--line); }
 .rq-undo .dim { flex: 1 1 14rem; font-size: 0.86rem; }
+
+/* Student type and credits (Registrar and Dean, db/150 to db/153) */
+.cr { display: flex; flex-direction: column; gap: 16px; }
+.cr h4 { margin: 0; font-size: 1rem; }
+
+/* the summary: type, what is credited, where the student comes from */
+.cr-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(79, 70, 229, 0.06); }
+.cr-summary .pill { margin-left: 0; font-size: 0.82rem; padding: 4px 12px; }
+.cr-stat { font-size: 0.88rem; }
+.cr-stat.dim, .dim { color: var(--slate); }
+
+/* the type editor */
+.cr-typebar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.cr-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; min-width: 150px; }
+.cr-field > span { color: var(--slate); font-weight: 600; }
+.cr-field select, .cr-field input[type="text"], .cr-field input:not([type]), .cr-field input[type="file"] {
+    padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: inherit; font: inherit; min-height: 40px; }
+.cr-field select:focus, .cr-field input:focus { outline: 2px solid rgba(79, 70, 229, 0.45); outline-offset: 1px; }
+.cr-grow { flex: 1 1 220px; }
+.cr-typebar .cr-grow { max-width: 420px; }
+.cr-panel .data-table select { min-width: 250px; max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.cr-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+.cr-note { margin: 0; font-size: 0.85rem; color: var(--slate); line-height: 1.5; }
+
+/* a section: heading, count, and its buttons on the right */
+.cr-section { display: flex; flex-direction: column; gap: 12px; }
+.cr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cr-count { background: rgba(100, 116, 139, 0.16); color: var(--slate); border-radius: 999px; padding: 1px 10px; font-size: 0.78rem; font-weight: 700; }
+.cr-toolbar { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.cr .cr-toolbar button.on, html[data-theme="dark"] .cr .cr-toolbar button.on { background: var(--indigo-dark); border-color: var(--indigo-dark); color: #fff; }
+.cr-toolbar .btn-small i { margin-right: 4px; }
+
+/* the credited subjects, one row each */
+.cr-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.cr-item { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, auto); gap: 6px 16px; align-items: center; padding: 12px 14px; }
+.cr-item + .cr-item { border-top: 1px solid var(--line); }
+.cr-item-old { grid-template-columns: minmax(0, 1fr) auto; }
+.cr-title { font-weight: 600; }
+.cr-title .mono { margin-right: 6px; }
+.cr-meta, .cr-why { font-size: 0.82rem; color: var(--slate); line-height: 1.45; }
+.cr-meta b { color: inherit; }
+.cr-grade .pill { font-size: 0.82rem; padding: 4px 12px; white-space: nowrap; }
+.cr-act { display: flex; justify-content: flex-end; }
+.cr-revoked { opacity: 0.65; }
+.cr-revoked .cr-title { text-decoration: line-through; text-decoration-color: rgba(100, 116, 139, 0.7); }
+.cr-empty { padding: 20px 16px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; color: var(--slate); }
+.cr-revoke { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.cr-revoke input { flex: 1 1 200px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: inherit; font: inherit; }
+
+/* a panel: Credit a subject, Upload a transcript, Move to another programme */
+.cr-panel { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px; background: rgba(100, 116, 139, 0.06); }
+.cr-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cr-panel-head .cr-note { margin-top: 4px; }
+button.cr-x { border: none; background: transparent; font-size: 1.4rem; line-height: 1; padding: 2px 10px; color: var(--slate); border-radius: 8px; }
+button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
+.cr-step-title { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--slate); font-weight: 700; }
+.cr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* the steps of the transcript upload */
+.cr-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.cr-steps li { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--slate); padding: 3px 12px 3px 4px; border-radius: 999px; border: 1px solid var(--line); }
+.cr-steps li b { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(100, 116, 139, 0.22); font-size: 0.72rem; }
+.cr-steps li.on { color: var(--indigo); border-color: var(--indigo); font-weight: 700; }
+.cr-steps li.on b { background: var(--indigo); color: #fff; }
+.cr-steps li.done b { background: var(--green); color: #fff; }
+
+/* suggested subjects */
+.cr-matches { display: flex; flex-direction: column; gap: 6px; }
+.cr-match { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.cr-match:hover { border-color: var(--indigo); }
+.cr-match span:nth-child(2) { flex: 1; }
+
+/* the "are you sure" box */
+.cr-confirm { padding: 14px; border: 1px solid var(--indigo); border-left-width: 5px; border-radius: 10px; display: flex; flex-direction: column; gap: 10px; background: rgba(79, 70, 229, 0.07); }
+.cr-confirm p { margin: 0; line-height: 1.55; }
+
+@media (max-width: 720px) {
+    .cr-item { grid-template-columns: 1fr auto; grid-template-areas: "main main" "grade act"; }
+    .cr-item .cr-main { grid-area: main; }
+    .cr-item .cr-grade { grid-area: grade; }
+    .cr-item .cr-act { grid-area: act; justify-content: flex-end; }
+    .cr-item-old { grid-template-columns: 1fr; grid-template-areas: "main" "act"; }
+    .cr-item-old .cr-act { justify-content: flex-start; }
+    .cr-toolbar { margin-left: 0; width: 100%; }
+    .cr-toolbar.inline { width: auto; margin-left: auto; }
+    .cr-toolbar .btn-small { flex: 1 1 auto; }
+    .cr-panel { padding: 12px; }
+}
+
+/* What the student said about themselves, waiting for the Registrar; and a gentle hint */
+.cr-claim { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid #d97706; border-left-width: 5px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); }
+.cr-claim > div:first-child { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; }
+.cr-claim i { color: #d97706; margin-top: 3px; }
+.cr-hint { margin: 0; padding: 9px 12px; border-radius: 10px; background: rgba(79, 70, 229, 0.07); font-size: 0.85rem; color: var(--slate); line-height: 1.5; }
+.cr-hint i { margin-right: 6px; color: var(--indigo); }
+.stu-type { margin-left: 8px; vertical-align: middle; font-size: 0.72rem; }
+
+/* Tabs on a student's page (Registrar): Grades, Degree audit, Type & credits */
+.stu-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; border-bottom: 1px solid var(--line); margin: 6px 0 14px; overflow-x: auto; }
+.stu-tabs [role="tab"] { border: none; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: transparent; padding: 11px 16px; font-weight: 600; color: var(--slate); white-space: nowrap; }
+.stu-tabs [role="tab"]:hover { background: rgba(100, 116, 139, 0.1); color: inherit; }
+.stu-tabs [role="tab"][aria-selected="true"] { color: var(--indigo); border-bottom-color: var(--indigo); }
+.tab-dot { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; background: #d97706; vertical-align: middle; }
+.stu-reveal { margin: 0 0 6px auto; font-size: 0.8rem; color: var(--slate); }
+@media (max-width: 720px) { .stu-reveal { margin-left: 0; width: 100%; white-space: normal; text-align: left; } }
