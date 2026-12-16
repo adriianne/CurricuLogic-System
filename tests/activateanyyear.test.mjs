@@ -21,3 +21,7 @@ test('the remarks list only what is used, and a 2nd-year rule beyond Year 1 is s
     assert.match(read('shared/js/curriculum/prospectusgrid.js'), /beyondGate/);
     assert.match(read('shared/js/curriculum/curriculumprint.js'), /used\.has\(m\)/);
 });
+
+test('no section is named until a year level is picked', () => {
+    assert.match(read('features/department/departmentdashboard.js'), /if \(!Number\(level\) \|\| !letter\) return null;/);
+});
