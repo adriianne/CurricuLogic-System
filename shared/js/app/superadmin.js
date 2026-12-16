@@ -123,7 +123,7 @@ function when(value) {
 function parts(value, now = Date.now()) {
     if (!value) return null;
     const str = String(value);
-    const d = new Date(/[zZ]|[+-]dd(:?dd)?$/.test(str) ? str : str.replace(' ', 'T') + 'Z');
+    const d = new Date(/[zZ]|[+-]\d\d(:?\d\d)?$/.test(str) ? str : str.replace(' ', 'T') + 'Z');
     if (Number.isNaN(d.getTime())) return null;
     const tz = { timeZone: 'Asia/Manila' };
     const minutes = Math.round((now - d.getTime()) / 60000);

@@ -5046,7 +5046,8 @@ html[data-theme="dark"] .rq-decline:hover, html[data-theme="dark"] .theme-paper 
 .rq-row-acts { display: flex; gap: 0.35rem; justify-content: flex-end; min-width: 6.4rem; }
 .rq-caret { font-size: 0.7rem; color: var(--slate); transition: transform 0.15s; }
 .rq-row.is-open .rq-caret { transform: rotate(180deg); }
-.rq-row.is-open .rq-short { white-space: normal; }
+/* an open row keeps the short reason on one line: the narrow column would stack it word by word, and the full reason is shown below */
+.rq-row-acts button { white-space: nowrap; }
 .rq-row-detail { padding: 0.2rem 1rem 0.9rem 3.6rem; }
 .rq-row-detail .rq-stats { margin-bottom: 0.4rem; }
 .rq-more { display: flex; align-items: center; justify-content: center; gap: 0.8rem; margin: 0.8rem 0 0; font-size: 0.85rem; }
