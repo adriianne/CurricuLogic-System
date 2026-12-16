@@ -982,7 +982,7 @@
 
                 <div class="stu-tabs" role="tablist" aria-label="This student's record" id="detail-tabs">
                     <button type="button" role="tab" id="tab-grades" aria-controls="panel-grades" aria-selected="true" data-stu-tab="grades">Grades</button>
-                    <button type="button" role="tab" id="tab-allow" aria-controls="panel-allow" aria-selected="false" tabindex="-1" data-stu-tab="allow">Unlocks &amp; clashes</button>
+                    <button type="button" role="tab" id="tab-allow" aria-controls="panel-allow" aria-selected="false" tabindex="-1" data-stu-tab="allow">Allowances</button>
                     <button type="button" role="tab" id="tab-credits" aria-controls="detail-credit-card" aria-selected="false" tabindex="-1" data-stu-tab="credits">Credits</button>
                 </div>
 
@@ -1001,6 +1001,22 @@
                         <span class="card-note">Let this student take a subject without its prerequisite, this term only</span>
                     </div>
                     <div class="card-body" id="detail-unlock-body"></div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <span class="card-title">Late enrolment</span>
+                        <span class="card-note">Let this student send a plan after enrolment is closed, this term only</span>
+                    </div>
+                    <div class="card-body" id="detail-late-body"></div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head">
+                        <span class="card-title">Full sections</span>
+                        <span class="card-note">Let this student enrol in a section that is closed as full, this term only</span>
+                    </div>
+                    <div class="card-body" id="detail-section-body"></div>
                 </section>
                 </div>
 
@@ -1252,6 +1268,8 @@
 <script src="../../shared/js/records/uploadprogress.js"></script>
 <script src="../../shared/engine/engine.js"></script>
 <script src="../../shared/js/enrolment/unlocks.js"></script>
+<script src="../../shared/js/enrolment/lateenrol.js"></script>
+<script src="../../shared/js/enrolment/sectionallow.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
 <script src="../../shared/js/records/credits.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>

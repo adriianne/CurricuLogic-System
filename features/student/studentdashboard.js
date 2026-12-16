@@ -34,6 +34,7 @@ const LOGIN_PAGE = '../auth/html/loginpage.html';
 /* Session state, populated at boot. */
 let AUTH_UID        = null;   // auth.users.id  == university_student.user_id
 let CLASH_ALLOWED   = [];     // section pairs the Dean allows to overlap this term (db/156)
+let SECTION_ALLOWED = [];   // full sections the Dean allowed this student into (db/158)
 let STUDENT_ROW_ID  = null;   // university_student.id — the FK target
 let STUDENT  = null;
 let RECORDS  = [];
@@ -626,12 +627,19 @@ async function loadKnowledgeBase(student) {
         supabase.from('prerequisite')
             .select('subject_id, prerequisite_subject_id, requirement_type, rule_type, rule_group, threshold_value'),
         supabase.from('subject_offering')
-            .select('id, subject_id, section, meeting_type, schedule_days, start_time, end_time, room, edp_code')
+            .select('id, subject_id, section, meeting_type, schedule_days, start_time, end_time, room, edp_code, is_open')
             .eq('academic_year', CURRENT_YEAR)
-            .eq('term', CURRENT_TERM)
-            // a section the Department closed is not offered
-            .eq('is_open', true),
+            .eq('term', CURRENT_TERM),
     ]);
+
+    // Full sections the Dean allowed this student into (db/158).
+    SECTION_ALLOWED = await window.SectionAllow?.load(supabase, STUDENT_ROW_ID, { term: CURRENT_TERM, year: CURRENT_YEAR }) ?? [];
+    const enrol = await window.LateEnrol?.load(supabase, STUDENT_ROW_ID, { term: CURRENT_TERM, year: CURRENT_YEAR });
+    const enrolNote = document.getElementById('plan-enrol-note');
+    if (enrolNote) {
+        enrolNote.textContent = window.LateEnrol?.studentNote(enrol) ?? '';
+        enrolNote.hidden = !enrolNote.textContent;
+    }
 
     console.log('[kb] prospectus', student.prospectus_id,
                 'subjects', subs.data?.length, subs.error?.message,
@@ -642,7 +650,9 @@ async function loadKnowledgeBase(student) {
     if (rules.error) console.warn('rule load failed:', rules.error.message);
 
     // A section this student reported full (EDP office result) is not offered to them again.
-    let offeringRows = offerings.data ?? [];
+    // A section the Department closed is not offered, unless the Dean allowed this student into it.
+    let offeringRows = (offerings.data ?? []);
+    offeringRows = (window.SectionAllow?.open(offeringRows, SECTION_ALLOWED) ?? offeringRows).filter(o => o.is_open !== false);
     if (window.EdpResult) {
         const reported = await supabase.from('request_item').select('offering_id')
             .eq('edp_result', 'rejected').eq('edp_reason', 'full').not('offering_id', 'is', null);
@@ -3318,7 +3328,8 @@ async function attachRequestSections(requests) {
             && x.academic_year === o.academic_year && x.term === o.term);
         item._section = window.ScheduleConflicts.groupSections(meetings)[0] ?? null;
         // the Department closed the section this plan holds: said on the request, never offered as a backup
-        item._sectionClosed = meetings.length > 0 && meetings.every(m => m.is_open === false);
+        item._sectionClosed = meetings.length > 0 && meetings.every(m => m.is_open === false)
+            && !window.SectionAllow?.allows(SECTION_ALLOWED, o.subject_id, o.section);
         // every OPEN section of that subject in that term (and the one in the plan), for backups and alternatives
         const sameTerm = rows.filter(x => x.subject_id === o.subject_id && x.academic_year === o.academic_year && x.term === o.term);
         item._allSections = window.ScheduleConflicts.groupSections(

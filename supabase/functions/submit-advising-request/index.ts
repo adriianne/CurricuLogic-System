@@ -106,11 +106,32 @@ serve(async (req) => {
     const term = config?.current_term ?? 1;
     const year = config?.current_academic_year ?? new Date().getUTCFullYear();
 
+    // Late enrolment (db/159): once the Registrar closes the term, only a student the Dean allowed may send a plan.
+    // No row means open. If the status cannot be read, nothing is sent: a closed term must not open by accident.
+    if (!dryRun) {
+      const { data: enrolment, error: enrolmentError } = await db.from("enrolment_status")
+        .select("is_open").eq("academic_year", year).eq("term", term).maybeSingle();
+      if (enrolmentError) {
+        console.error("enrolment status failed:", enrolmentError.message);
+        return json(500, { error: "Could not check whether enrolment is open. Please try again." });
+      }
+      if (enrolment?.is_open === false) {
+        const { data: late } = await db.from("late_enrolment").select("id")
+          .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+        if (!late?.length) {
+          return json(403, {
+            error: "Enrolment is closed for this term. Ask the Dean to allow you to enrol late.",
+            reason: "enrolment_closed",
+          });
+        }
+      }
+    }
+
     const [rulesRes, offeringsRes, recordsRes, requestsRes] = await Promise.all([
       db.from("prerequisite")
         .select("subject_id, prerequisite_subject_id, requirement_type, rule_type, rule_group, threshold_value")
         .in("subject_id", subjectIds),
-      db.from("subject_offering").select("id, subject_id, is_open")
+      db.from("subject_offering").select("id, subject_id, section, is_open")
         .eq("academic_year", year).eq("term", term),
       db.from("academic_record")
         .select("subject_id, status, grade, grade_points, taken_term, taken_year")
@@ -158,7 +179,14 @@ serve(async (req) => {
     }
 
     const idSet = new Set(subjectIds);
-    const offerings = (offeringsRes.data ?? []).filter((o: { subject_id: number }) => idSet.has(o.subject_id));
+    // Full sections the Dean allowed this student into (db/158) count as open. An unreadable table allows nothing.
+    const { data: sectionRows } = await db.from("section_override")
+      .select("subject_id, section")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+    const offerings = (offeringsRes.data ?? []).filter((o: { subject_id: number }) => idSet.has(o.subject_id))
+      .map((o: { subject_id: number; section: string; is_open: boolean }) =>
+        (sectionRows ?? []).some((r: { subject_id: number; section: string }) => r.subject_id === o.subject_id && r.section === o.section)
+          ? { ...o, is_open: true } : o);
 
     // Force unlocks for this student this term (db/135). Optional: an unreadable table unlocks nothing.
     const { data: unlockRows } = await db.from("prerequisite_override")

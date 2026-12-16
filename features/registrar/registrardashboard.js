@@ -2619,8 +2619,17 @@ function initTermCard() {
             const bar = document.getElementById('topbar-term');
             if (bar) bar.textContent = window.TermControl.label(t.term, t.year);
             if (!PREVIEW) window.CurriculogicTerm?.setClient(supabase);
+            initEnrolCard(t);
         },
-    });
+    }).then((state) => initEnrolCard(state?.term));
+}
+
+/* ---------- late enrolment (db/159, shared/js/enrolment/lateenrol.js): the Registrar's Office opens and closes it ---------- */
+
+function initEnrolCard(term) {
+    const el = document.getElementById('enrol-root');
+    if (!el || !window.LateEnrol || PREVIEW || !supabase) return;
+    window.LateEnrol.mountRegistrar(el, { client: supabase, term });
 }
 
 

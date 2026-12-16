@@ -187,7 +187,14 @@ serve(async (req) => {
     }
 
     const idSet = new Set(subjectIds);
-    const offerings = (offeringsRes.data ?? []).filter((o: { subject_id: number }) => idSet.has(o.subject_id));
+    // Full sections the Dean allowed this student into (db/158) count as open. An unreadable table allows nothing.
+    const { data: sectionRows } = await db.from("section_override")
+      .select("subject_id, section")
+      .eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+    const offerings = (offeringsRes.data ?? []).filter((o: { subject_id: number }) => idSet.has(o.subject_id))
+      .map((o: { subject_id: number; section: string; is_open: boolean }) =>
+        (sectionRows ?? []).some((r: { subject_id: number; section: string }) => r.subject_id === o.subject_id && r.section === o.section)
+          ? { ...o, is_open: true } : o);
     let prefRow = prefRes.error ? null : prefRes.data;
     if (prefRes.error) {
       const older = await db.from("student_preference").select("time_of_day, load")

@@ -1935,7 +1935,8 @@ serve(async (req) => {
       });
     }
     const idSet = new Set(subjectIds);
-    const offerings = (offeringsRes.data ?? []).filter((o) => idSet.has(o.subject_id));
+    const { data: sectionRows } = await db.from("section_override").select("subject_id, section").eq("student_id", student.id).eq("academic_year", year).eq("term", term).is("revoked_at", null);
+    const offerings = (offeringsRes.data ?? []).filter((o) => idSet.has(o.subject_id)).map((o) => (sectionRows ?? []).some((r) => r.subject_id === o.subject_id && r.section === o.section) ? { ...o, is_open: true } : o);
     let prefRow = prefRes.error ? null : prefRes.data;
     if (prefRes.error) {
       const older = await db.from("student_preference").select("time_of_day, load").eq("student_id", student.id).maybeSingle();

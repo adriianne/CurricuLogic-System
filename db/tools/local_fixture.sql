@@ -124,3 +124,7 @@ create function public.is_adviser_of_student(p_student_id uuid) returns boolean 
 $$ select exists (select 1 from advisee_assignment a join faculty_staff f on f.id = a.faculty_id where f.user_id = auth.uid() and a.student_id = p_student_id and a.is_active) $$;
 insert into public.subject_offering (subject_id, academic_year, term, section, schedule_days, start_time, end_time) values
     (1, 2026, 1, 'A', 'MW', '09:00', '10:30'), (2, 2026, 1, 'B', 'MW', '09:30', '11:00');
+
+-- db/137: needed by db/159
+create or replace function public._is_active_registrar() returns boolean language sql stable security definer set search_path to 'public' as
+$$ select exists (select 1 from public.registrar_staff r where r.user_id = auth.uid() and r.is_approved) $$;
