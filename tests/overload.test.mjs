@@ -232,7 +232,7 @@ describe('the Dean\'s list', () => {
         assert.match(src, /filterRows\(st\.rows, \{ filter: 'waiting'/);
         assert.match(src, /data-ol="history"/);
         assert.match(src, /onHistory/);
-        assert.match(src, /Waiting for your decision/);
+        assert.match(src, /Pending request/);
         assert.match(src, /rq-empty/);
         assert.match(src, /No request matches that search/);
     });
@@ -258,7 +258,7 @@ describe('the pages', () => {
     const dh = read('features/department/departmentdashboard.html');
     const dj = read('features/department/departmentdashboard.js');
     test('the Department has ONE Student requests page with two tabs (Overload, History), and the scripts', () => {
-        assert.match(dh, /<a href="#requests" data-view="requests">[\s\S]*?Student requests[\s\S]*?id="nav-requests" hidden/);
+        assert.match(dh, /<a href="#requests" data-view="requests">[\s\S]*?Unit Load Request[\s\S]*?id="nav-requests" hidden/);
         assert.match(dh, /role="tablist"/);
         assert.match(dh, /data-req-mode="overload" aria-selected="true"><i[^>]*><\/i><span>Overload requests<\/span>/);
         // the section requests list was removed: no tab, no body, no script
@@ -269,7 +269,7 @@ describe('the pages', () => {
         assert.match(dh, /shared\/js\/schedule\/requesthistory\.js/);
         assert.match(dh, /shared\/js\/schedule\/overloadlist\.js/);
         assert.equal(L.TAB_LABEL, 'Overload requests');
-        assert.match(dj, /requests:\s+'Student requests'/);
+        assert.match(dj, /requests:\s+'Unit Load Request'/);
         assert.match(dj, /if \(REQ\.mode === 'overload'\) await initOverloadCard\(\); else await initHistoryCard\(\);/);
         assert.doesNotMatch(dj, /initWishesCard|refreshWishBadge|REQ\.wishes/);
         assert.match(dj, /onHistory: \(\) => showRequestMode\('history'\)/);
@@ -288,7 +288,7 @@ describe('the pages', () => {
         assert.match(dj, /role="link" tabindex="0" data-attn-go=/);
         assert.match(dj, /e\.key === 'Enter' \|\| e\.key === ' '/);
         assert.match(dj, /if \(\$\('attention-body'\) && typeof renderDashboardSummary === 'function'\) renderDashboardSummary\(\);/);
-        assert.match(dj, /parts\.unshift\(`\$\{REQ\.overload\} student request/);
+        assert.match(dj, /parts\.unshift\(`\$\{REQ\.overload\} unit load request/);
     });
     test('the look of the page: tabs, tiles, cards and lines, stacked on a phone, in dark mode, calm for reduced motion', () => {
         const css = read('shared/css/dashboard.css');

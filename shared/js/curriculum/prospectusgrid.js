@@ -674,12 +674,18 @@ async function mountVersions(supabase, { select, body, title, programId = null }
         const orders = await supabase.from('prospectus').select('id, cmo').in('id', versions.map(v => v.id));
         if (!orders.error) for (const o of orders.data ?? []) { const v = versions.find(x => x.id === o.id); if (v) v.cmo = o.cmo; }
 
+        // The programme name as each curriculum prints it (db/161), read on its own for the same reason.
+        const names = await supabase.from('prospectus').select('id, program_title').in('id', versions.map(v => v.id));
+        if (!names.error) for (const o of names.data ?? []) { const v = versions.find(x => x.id === o.id); if (v) v.program_title = o.program_title; }
+        const ownTitle = title?.textContent;
+
         const meta = document.createElement('p');
         meta.className = 'pv-meta';
         body.insertAdjacentElement('beforebegin', meta);
         const paintMeta = () => {
             const v = versions.find(x => x.id === Number(select.value));
             meta.textContent = v ? versionMeta(v, stats.get(v.id)) : '';
+            if (title) title.textContent = v?.program_title || ownTitle;
         };
 
         // Chips for a handful of versions, one click each; the dropdown stays

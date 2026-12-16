@@ -289,18 +289,60 @@ let MOUNTED_PROGRAM;           // the programme the builder was last mounted for
 let CMO = '', CMO_SAVED = '', CMO_FOR = null;
 const cleanCmo = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
+/* The programme's full name as this curriculum prints it (db/161): filled from the file, correctable, saved with the
+   year. Empty means the programme's own name, so nothing is stored until somebody or a file says otherwise. */
+let TITLE = '', TITLE_SAVED = '';
+const cleanTitle = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+function defaultTitle() {
+    const name = cleanTitle(OPTS.programName), code = cleanTitle(OPTS.programCode);
+    if (!name) return code;
+    return !code || name.toLowerCase().includes(`(${code.toLowerCase()})`) ? name : `${name} (${code})`;
+}
+/* What is stored for a typed or scanned name: nothing when it only repeats the programme's own name. */
+function titleToStore(v) {
+    const t = cleanTitle(v);
+    const same = [defaultTitle(), cleanTitle(OPTS.programName)].some(d => d.toLowerCase() === t.toLowerCase());
+    return same ? '' : t;
+}
+
 async function syncCmo() {
     const id = OPTS.prospectusId ?? null;
     if (id === CMO_FOR) return;
     CMO_FOR = id;
     CMO = CMO_SAVED = '';
+    TITLE = TITLE_SAVED = '';
     paintCmo();
+    paintTitle();
     if (!id) return;
+    void syncTitle(id);
     // before db/160 the column does not exist: the box then stays empty
     const { data, error } = await SB.from('prospectus').select('cmo').eq('id', id).maybeSingle();
     if (error || CMO_FOR !== id || CMO !== CMO_SAVED) return;
     CMO = CMO_SAVED = data?.cmo ?? '';
     paintCmo();
+}
+
+// read on its own: before db/161 the column does not exist and the box keeps the programme's own name
+async function syncTitle(id) {
+    const { data, error } = await SB.from('prospectus').select('program_title').eq('id', id).maybeSingle();
+    if (error || CMO_FOR !== id || TITLE !== TITLE_SAVED) return;
+    TITLE = TITLE_SAVED = data?.program_title ?? '';
+    paintTitle();
+}
+
+function paintTitle() {
+    const box = document.getElementById('cb-program');
+    if (box && document.activeElement !== box) box.value = TITLE || defaultTitle();
+    refreshDirty();
+}
+
+async function saveTitle() {
+    const value = titleToStore(TITLE);
+    if (!OPTS.prospectusId || value === TITLE_SAVED) return;
+    const { error } = await SB.from('prospectus').update({ program_title: value || null }).eq('id', OPTS.prospectusId);
+    if (error) { console.warn('programme name not saved:', error.message); return OPTS.onError?.('The programme name was not saved. ' + error.message); }
+    TITLE_SAVED = value;
+    refreshDirty();
 }
 
 function paintCmo() {
@@ -327,7 +369,7 @@ function sig() {
     ]));
 }
 
-const isDirty = () => sig() !== SAVED_SIG || cleanCmo(CMO) !== CMO_SAVED;
+const isDirty = () => sig() !== SAVED_SIG || cleanCmo(CMO) !== CMO_SAVED || titleToStore(TITLE) !== TITLE_SAVED;
 
 function refreshDirty() {
     const badge = document.getElementById('cb-unsaved');
@@ -755,6 +797,9 @@ function versionHtml() {
                 <option value="__custom__">+ Create Year…</option>
             </select>
         </div>
+        <label class="cb-cmo">Programme
+            <input type="text" id="cb-program" maxlength="160" autocomplete="off" value="${esc(TITLE || defaultTitle())}">
+        </label>
         <label class="cb-cmo">Based on (CMO)
             <input type="text" id="cb-cmo" maxlength="120" autocomplete="off" value="${esc(CMO)}" placeholder="e.g. CMO No. 25 series of 2015">
         </label>
@@ -2016,6 +2061,7 @@ async function analyzeDocumentSteps(file, myRun) {
     // What the file says about itself, kept for the pre-flight: the year and the programme it is printed for.
     SCAN_DOC = { year: data.academic_year ?? null, name: data.program_name ?? null };
     if (cleanCmo(data.cmo)) CMO = cleanCmo(data.cmo);
+    if (cleanTitle(data.program_name)) TITLE = titleToStore(data.program_name);
     await finishStage(5, began);   // 5 Totals checked is done; 6 begins
     if (stale()) return;
     began = Date.now();
@@ -2059,6 +2105,7 @@ const analyzeDocument = SingleFlight.guard(analyzeDocumentRun, {
    DATABASE holds for the selected year (its saved subjects, or nothing for a new year); nothing saved is ever deleted here. */
 function discardUpload(message = 'Cancelled. The file was removed and the table cleared.') {
     CMO = CMO_SAVED;
+    TITLE = TITLE_SAVED;
     PENDING_AI_FILE = null;
     if (SAVE_NOTE && SAVE_NOTE.kind !== 'saving') clearSaveNote();
     SCAN_DOC = null;
@@ -2390,6 +2437,7 @@ function bind() {
        being edited is repainted, so focus is not lost mid-word. */
     MOUNT.addEventListener('input', (e) => {
         if (e.target.id === 'cb-cmo') { CMO = e.target.value; refreshDirty(); return; }
+        if (e.target.id === 'cb-program') { TITLE = e.target.value; refreshDirty(); return; }
         const field = e.target.closest('input[data-f]');
         if (!field) return;
 
@@ -2790,6 +2838,7 @@ async function saveDraft() {
 
     // ──────────────────────────────────────────────────────────────
     await saveCmo();
+    await saveTitle();
 
     // STEP 2: Fetch ALL existing subjects for this prospectus
     // ──────────────────────────────────────────────────────────────
@@ -3266,6 +3315,7 @@ async function commitRows() {
         OPTS.versions = [...(OPTS.versions ?? []), data];
     }
     await saveCmo();
+    await saveTitle();
 
     const { data, error } = await SB.from('subject')
         .insert(toSubjectRows()).select('id, code');
@@ -3402,6 +3452,7 @@ function mount(supabase, opts) {
     if (!MOUNT) return console.error('CurriculumBuilder: no mount element');
 
     // A year chosen for another programme must never carry over to this one.
+    if (MOUNTED_PROGRAM !== (OPTS.programId ?? null)) CMO_FOR = undefined;   // another programme: its own name and CMO
     if (MOUNTED_PROGRAM !== (OPTS.programId ?? null)) SELECTED_YEAR = null;
     MOUNTED_PROGRAM = OPTS.programId ?? null;
 

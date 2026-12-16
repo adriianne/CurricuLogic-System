@@ -218,8 +218,8 @@ async function mount(container, { supabase = null, program = null, onChange, onH
         container.innerHTML = `<div class="rq">
             ${preview ? '<p class="term-hint">Preview: this is sample data and nothing is saved.</p>' : ''}
             <p class="rq-hint">Check the letter the student submitted to the office, then approve what they asked or decline with a reason.</p>
-            <div class="rq-tiles rq-tiles-2"><div class="rq-tile rq-tile-wait"><b>${c.waiting}</b><span>Waiting for your decision</span></div>
-                <button type="button" class="rq-tile rq-tile-all" data-ol="history"><b>${c.approved + c.declined}</b><span>Decided: see History <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span></button></div>
+            <div class="rq-tiles rq-tiles-2"><div class="rq-tile rq-tile-wait"><b>${c.waiting}</b><span>Pending request</span></div>
+                <button type="button" class="rq-tile rq-tile-all" data-ol="history"><b>${c.approved + c.declined}</b><span>Approval history <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span></button></div>
             <div class="rq-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                 <input type="search" data-ol="search" placeholder="Search by name or student ID" autocomplete="off" aria-label="Search overload requests" maxlength="100" value="${esc(st.search)}"></div>
             <div class="msg" role="status" data-ol="msg"></div>

@@ -265,7 +265,7 @@ const VIEWS = {
     subject:    'Subject',
     schedule:   'Schedule',
     offsem:     'Off-semester sections',
-    requests:   'Student requests',
+    requests:   'Unit Load Request',
     students:   'Students',
     student:    'Student detail',
     reports:    'Reports',
@@ -7198,7 +7198,7 @@ function renderDashboardSummary() {
 
     const parts = [];
     if (sections.length) parts.push(`${sections.length} section${sections.length === 1 ? '' : 's'} need${sections.length === 1 ? 's' : ''} attention`);
-    if (REQ.overload > 0) parts.unshift(`${REQ.overload} student request${REQ.overload === 1 ? '' : 's'} waiting`);
+    if (REQ.overload > 0) parts.unshift(`${REQ.overload} unit load request${REQ.overload === 1 ? '' : 's'} waiting`);
     if (DEMAND_FAILED) parts.push('section demand could not be loaded');
     if (READY.offerings === 0) parts.push('the schedule is not published yet');
     if (INTEGRITY_COUNT > 0) parts.push(`${INTEGRITY_COUNT} curriculum issue${INTEGRITY_COUNT === 1 ? '' : 's'} to review`);
