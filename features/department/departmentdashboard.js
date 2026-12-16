@@ -2634,7 +2634,7 @@ function updateSchedTermNote() {
 function currentSection() {
     const level  = $('sched-year-level')?.value;
     const letter = $('sched-section-letter')?.value;
-    if (!level || !letter) return null;
+    if (!Number(level) || !letter) return null;   // "Select year" is 0 before the list is rebuilt
     return `${PROGRAM_CODE}-${level}${letter}`;
 }
 
