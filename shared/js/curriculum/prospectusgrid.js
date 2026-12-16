@@ -60,7 +60,8 @@ function describeStanding(pos) {
     const ord = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' }[y] || `${y}th`;
     const term = { 1: '1st Sem', 2: '2nd Sem', 3: 'Summer' }[t] || '';
 
-    if (t === 2) {
+    // 41 is "all academic courses" on a 4th-year 2nd-semester subject: printed as ****
+    if (t === 2 || (y === 4 && t === 1)) {
         // Year-level — printed notation matches the Remarks legend exactly:
         // y=2 (finish through Year 2) -> **, y=3 (finish through Year 3) -> ***.
         // Previously used y+1, which shifted every tier up by one asterisk

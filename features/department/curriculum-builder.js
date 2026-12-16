@@ -72,6 +72,7 @@ const MAX_TERM_UNITS = 40;
 const STANDING = [
     { key: 'STAND2', label: 'Must finish all 1st to 2nd year courses', threshold: 2 },
     { key: 'STAND3', label: 'Must finish all 1st to 3rd year courses', threshold: 3 },
+    { key: 'STAND4', label: 'Must finish all academic courses', threshold: 4 },
 ];
 
 /* The prerequisite table stores a standing threshold as a position,
@@ -525,7 +526,8 @@ function openPicker(row, anchor) {
                 : row.prereqs.filter(p => p.uid !== uid);
         } else if (st !== null) {
             row.prereqs = on
-                ? [...row.prereqs, { standing: st }]
+                // "all academic courses" is everything BEFORE this subject's own semester, never the semester itself
+                ? [...row.prereqs, st === 4 ? { standing: st, pos: window.CurriculogicFootnotes.standingPositionFor(st, row.year, row.term) ?? 42 } : { standing: st }]
                 : row.prereqs.filter(p => p.standing !== st);
         }
 
@@ -2009,6 +2011,10 @@ async function analyzeDocumentSteps(file, myRun) {
                 // above (the ACT PDF's Internship and Capstone rows each got two identical gates, 22 Nov 2026).
                 const already = row.prereqs.some(p => p.standing && (p.pos ?? p.standing * 10 + 2) === pos);
                 if (pos && !already) { row.prereqs.push({ standing: Math.floor(pos / 10), pos }); gatesAdded++; }
+                // no rule can say "taken on its own", so that half of the footnote is left for the person to see
+                if (footnotes.some(f => String(f?.marker ?? '').trim() === String(row._aiMarker).trim() && /solely|taken alone/i.test(f?.text ?? ''))) {
+                    followUps.push(`${row.code}: "must be taken solely in a semester"`);
+                }
             } else if (footnotes.some(f => String(f?.marker ?? '').trim() === String(row._aiMarker).trim())) {
                 followUps.push(`${row.code}: "${row._aiMarker}"`);
             }

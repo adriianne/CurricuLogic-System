@@ -37,6 +37,11 @@ function yearFromText(text) {
     const range = t.match(/(\d)\s*(?:st|nd|rd|th)?\s*(?:year)?\s*(?:to|through|-|–|—)\s*(\d)\s*(?:st|nd|rd|th)?\s*year/);
     if (range) return Number(range[2]);
 
+    // "**** must finish all academic courses": everything, which for a four-year programme is through year 4. The caller
+    // holds it to before the subject's own semester. After the range above, so "all the academic units from 1st to 2nd
+    // year" stays 2.
+    if (/(finish|complet|pass)/.test(t) && /\ball\b[^.]{0,20}\bacademic\s+(courses|subjects|units)\b/.test(t)) return 4;
+
     // "finished third year", "complete 2nd year subjects"
     if (/(finish|complet|pass)/.test(t)) {
         const digit = t.match(/(\d)\s*(?:st|nd|rd|th)?\s*year/);
