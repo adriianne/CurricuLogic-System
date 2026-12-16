@@ -228,39 +228,30 @@ describe('the pages', () => {
     });
 });
 
-describe('the Dean sees credits and can only ask for a revoke', () => {
+describe('the Dean has the same crediting controls (db/163)', () => {
     const credit = { id: 5, subject_id: 1, origin_kind: 'school', origin_name: 'Test College', old_code: 'ZZ 1', old_title: 'Old', grade_number: 1.75,
         reason: 'Checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null };
 
-    test('the Dean view lists the credits, has no credit form and no revoke button', async () => {
+    test('the Dean view can credit, set the type and take a credit back', async () => {
         const b = box(); C.mount({ api: C.memoryApi({ credits: [{ ...credit }], type: 'transferee' }), studentId: 's1', container: b, role: 'dept' }); await tick(); await tick();
         assert.match(b.innerHTML, /CRD 1\.75/);
-        assert.match(b.innerHTML, /Ask the Registrar to revoke/);
-        assert.match(b.innerHTML, /Transferee/);
-        assert.ok(!b.innerHTML.includes('data-cr="revoke"'));
-        assert.ok(!b.innerHTML.includes('data-cr="open"'));
-        assert.ok(!b.innerHTML.includes('data-cr="save-type"'));
+        for (const k of ['open', 'bulk-open', 'save-type', 'revoke']) assert.ok(b.innerHTML.includes(`data-cr="${k}"`), k);
+        assert.ok(!b.innerHTML.includes('Ask the Registrar to revoke'));
     });
 
-    test('asking needs a reason, tells the Registrar, and leaves the credit in place', async () => {
-        const api = C.memoryApi({ credits: [{ ...credit }] }); const b = box();
-        C.mount({ api, studentId: 's1', container: b, role: 'dept' }); await tick(); await tick();
-        b.fire('click', el('ask', { dataset: { id: '5' } })); await tick();
-        b.fire('click', el('ask-yes')); await tick();
-        assert.match(b.innerHTML, /Say why, in words/);
-        assert.equal(api.state.asks.length, 0);
-        await type(b, 'ask-note', 'The old subject is not the same course');
-        b.fire('click', el('ask-yes')); await tick(); await tick(); await tick();
-        assert.equal(api.state.asks.length, 1);
-        assert.equal(api.state.credits[0].revoked_at, null);
-        assert.match(b.innerHTML, /The Registrar was told/);
+    test('db/163 lets the Dean in by programme, and records who did it', () => {
+        const sql = read('db/163_dean_subject_credits.sql');
+        assert.match(sql, /is_department_of_student\(p_student\)/);
+        assert.match(sql, /auth\.uid\(\), public\.credit_role\(\),/);
+        assert.match(sql, /function public\.save_subject_equivalent/);
     });
 
     test('the Department page mounts the Dean view and the Registrar functions stay Registrar-only', () => {
         assert.match(read('features/department/departmentdashboard.html'), /id="detail-credit-body"/);
         assert.match(read('features/department/departmentdashboard.html'), /records\/credits\.js/);
         assert.ok(read('features/department/departmentdashboard.js').includes("role: 'dept'"));
-        assert.ok(read('shared/js/records/credits.js').includes("'dept_request_credit_revoke'"));
+        assert.match(read('features/department/departmentdashboard.html'), /data-view="credits"/);
+        assert.match(read('features/registrar/registrardashboard.html'), /data-view="credits"/);
     });
 });
 

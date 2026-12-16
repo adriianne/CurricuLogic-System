@@ -45,6 +45,8 @@ create function public.my_department_programs() returns integer[] language sql s
 $$ select coalesce(array_agg(distinct p), '{}') from (
      select d.program_id p from department_staff d where d.user_id = auth.uid() and d.is_approved and d.program_id is not null
      union select dp.program_id from department_program dp join department_staff d on d.id = dp.department_id where d.user_id = auth.uid() and d.is_approved) q $$;
+create function public.department_covers_program(p_program_id integer) returns boolean language sql stable security definer set search_path to 'public' as
+$$ select p_program_id is not null and p_program_id = any (public.my_department_programs()) $$;
 create function public.is_registrar_of_student(p_student_id uuid) returns boolean language sql stable security definer set search_path to 'public' as
 $$ select exists (select 1 from university_student s where s.id = p_student_id and s.program_id = any (public.my_registrar_programs())) $$;
 create function public.is_department_of_student(p_student_id uuid) returns boolean language sql stable security definer set search_path to 'public' as

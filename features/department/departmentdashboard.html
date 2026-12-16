@@ -71,6 +71,9 @@
             <a href="#grades" data-view="grades">
                 <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i> Grade upload
             </a>
+            <a href="#credits" data-view="credits" class="nav-sub">
+                <i class="fa-solid fa-right-left" aria-hidden="true"></i> Subject Credits
+            </a>
             <a href="#profile" data-view="profile">
                 <i class="fa-solid fa-user" aria-hidden="true"></i> Profile
             </a>
@@ -636,6 +639,14 @@
             </section>
 
 <!-- Reports -->
+<section class="view view-wide" id="view-credits" hidden>
+    <div class="page-head">
+        <h1 class="page-title">Subject Credits</h1>
+        <p class="page-sub">Credit subjects passed at a previous school, and keep the list of subjects that can be credited.</p>
+    </div>
+    <div id="subject-credits-body"></div>
+</section>
+
 <section class="view view-wide" id="view-reports" hidden>
 
     <div class="page-head">
@@ -1272,6 +1283,7 @@
 <script src="../../shared/js/enrolment/sectionallow.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
 <script src="../../shared/js/records/credits.js"></script>
+<script src="../../shared/js/records/subjectcredits.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>
 <script src="../../shared/js/reports/reportfile.js"></script>
 <script src="../../shared/js/reports/studentreport.js"></script>

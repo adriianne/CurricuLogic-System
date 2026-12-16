@@ -1,0 +1,20 @@
+// The Subject Credits page (shared/js/records/subjectcredits.js, db/163).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const P = createRequire(import.meta.url)('../shared/js/records/subjectcredits.js');
+const students = [
+    { id: 'a', student_id: '24000001', first_name: 'Ana', last_name: 'Cruz', student_type: 'regular' },
+    { id: 'b', student_id: '24000002', first_name: 'Ben', last_name: 'Diaz', student_type: 'transferee' },
+];
+
+test('transferees and shiftees are listed first', () => {
+    assert.deepEqual(P.findStudents(students, '').map(s => s.id), ['b', 'a']);
+});
+
+test('the search takes a name or an ID', () => {
+    assert.deepEqual(P.findStudents(students, 'cruz').map(s => s.id), ['a']);
+    assert.deepEqual(P.findStudents(students, '0002').map(s => s.id), ['b']);
+    assert.deepEqual(P.findStudents(students, 'zzz'), []);
+});

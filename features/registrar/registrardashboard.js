@@ -87,6 +87,7 @@ const VIEWS = {
     advising:  'Approved Subject Plans',
     students:  'Students',
     student:   'Student detail',
+    credits:   'Subject Credits',
     prospectus:'Curriculum',
     programs:  'Programs',
     profile:   'Profile',
@@ -122,6 +123,7 @@ function showView(name, param) {
     if (name === 'students') { openStudentList(); loadProgramReport(); }
     if (name === 'student' && param) openStudent(param);
     if (name === 'prospectus') loadProspectus();
+    if (name === 'credits' && !PREVIEW) window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'registrar' });
     if (name === 'programs') initPrograms();
 
     if (name === 'advising') {

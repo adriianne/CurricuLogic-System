@@ -4,7 +4,8 @@
 //
 //   const ui = CurriculogicCredits.mount({ api: CurriculogicCredits.supabaseApi(supabase), studentId, container, onChange });
 //   ui.reload();
-//   Add  role: 'dept'  for the Dean's view: the list of credits only, with "Ask the Registrar to revoke" (db/150 dept_request_credit_revoke).
+//   Add  role: 'dept'  for the Dean: the same crediting controls (db/163). Moving a student to another programme and confirming
+//   what they claimed at registration stay with the Registrar.
 //   Only the Registrar adds or takes back a credit.
 //   Transferee transcript (db/152): "Upload a transcript" reads a CSV or Excel file of old subjects and credits the ones the Registrar confirms.
 //   Shiftees (db/151): "Move to another programme" and the old programme's passed subjects, each with "Carry over" that fills the credit form.
@@ -387,9 +388,6 @@ function mount(opts) {
 
     function typeBlock() {
         const st = S.student ?? {};
-        if (dept) {
-            return `<p class="cr-note">Only the Registrar adds or takes back a credit. If one looks wrong, ask the Registrar to revoke it.</p>`;
-        }
         const changed = S.type !== (st.student_type ?? 'regular') || (S.type === 'shiftee' && squash(S.previous) !== squash(st.previous_program));
         const needsReason = changed && (st.student_type ?? 'regular') !== 'regular';   // changing a tag that is already set
         return `
@@ -418,7 +416,6 @@ function mount(opts) {
 
     /* The three ways to add to a student's credits, in one row. Pressing one again closes it. */
     function toolbar() {
-        if (dept) return '';
         const b = (key, icon, label, on, cls) => `<button type="button" class="${cls}${on ? ' on' : ''}" data-cr="${key}" aria-pressed="${on ? 'true' : 'false'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}</button>`;
         return `<div class="cr-toolbar">
             ${b('open', 'fa-plus', 'Credit a subject', S.open, 'btn-small')}
@@ -454,7 +451,7 @@ function mount(opts) {
     }
 
     function bulkBlock() {
-        if (dept || !S.bulk.open) return '';
+        if (!S.bulk.open) return '';
         const B = S.bulk;
         const ready = B.rows.filter(r => r.include && r.subjectId);
         const skipped = B.rows.filter(r => r.state === 'fail').length;
@@ -531,11 +528,6 @@ function mount(opts) {
     function creditItem(c) {
         const revoked = !!c.revoked_at;
         const action = revoked ? '<span class="pill muted">Revoked</span>'
-            : dept ? (S.asking === c.id
-                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="ask-note" value="${esc(S.askNote)}" placeholder="Why should it be revoked? (5 to 300 characters)">
-                    <button type="button" class="btn-small" data-cr="ask-yes">Send</button>
-                    <button type="button" class="btn-small" data-cr="ask-no">Cancel</button></div>`
-                : `<button type="button" class="btn-small" data-cr="ask" data-id="${c.id}">Ask the Registrar to revoke</button>`)
             : S.revoking === c.id
                 ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="revoke-reason" value="${esc(S.revokeReason)}" placeholder="Why is it taken back? (5 to 300 characters)">
                     <button type="button" class="btn-small" data-cr="revoke-yes">Take it back</button>
@@ -559,7 +551,7 @@ function mount(opts) {
     }
 
     function formBlock() {
-        if (dept || !S.open) return '';
+        if (!S.open) return '';
         const f = S.form;
         const sub = subjectById(f.subjectId);
         const matches = S.matches
@@ -834,18 +826,6 @@ function mount(opts) {
                 await load();
                 say(`The student was moved${to ? ' to ' + to.program_name : ''} as a shiftee. The old grades are listed below; carry over the subjects that count.`);
                 if (typeof opts.onMoved === 'function') opts.onMoved(); else changed();
-            });
-        }
-        else if (k === 'ask') { S.asking = Number(btn.dataset.id); S.askNote = ''; say(''); paint(); }
-        else if (k === 'ask-no') { S.asking = null; paint(); }
-        else if (k === 'ask-yes') {
-            if (!dept) return;
-            const note = squash(S.askNote);
-            if (!inWords(note)) { say('Say why, in words (5 to 300 characters).', true); paint(); return; }
-            await run(async () => {
-                await api.askRevoke(S.asking, note);
-                S.asking = null; S.askNote = '';
-                say('The Registrar was told. The credit stays until the Registrar takes it back.');
             });
         }
         else if (k === 'revoke-yes') {

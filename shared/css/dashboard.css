@@ -5260,3 +5260,13 @@ button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
 .tab-dot[hidden] { display: none; }
 .stu-reveal { margin: 0 0 6px auto; font-size: 0.8rem; color: var(--slate); }
 @media (max-width: 720px) { .stu-reveal { margin-left: 0; width: 100%; white-space: normal; text-align: left; } }
+
+/* Subject Credits page (shared/js/records/subjectcredits.js) */
+.sc-search { width: 100%; margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.sc-students { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.sc-students button { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sc-students button.on { border-color: var(--accent, #4F46E5); background: rgba(79, 70, 229, 0.08); }
+.sc-students .pill { margin-left: auto; }
+.sc-acts { white-space: nowrap; }
+.sc-table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+.sc-table th, .sc-table td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }

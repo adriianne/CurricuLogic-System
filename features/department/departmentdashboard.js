@@ -268,6 +268,7 @@ const VIEWS = {
     requests:   'Unit Load Request',
     students:   'Students',
     student:    'Student detail',
+    credits:    'Subject Credits',
     reports:    'Reports',
     grades:     'Grade upload',
     profile:    'Profile',
@@ -309,6 +310,7 @@ function showView(name, param) {
     if (name === 'students') openStudentList();
     if (name === 'student' && param) openStudent(param);
     if (name === 'reports') initReports();
+    if (name === 'credits' && !PREVIEW) window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'dept' });
     if (name === 'grades') initGrades();
 }
 

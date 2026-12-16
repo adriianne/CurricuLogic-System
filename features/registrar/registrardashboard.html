@@ -47,6 +47,9 @@
             <a href="#students" data-view="students">
                 <i class="fa-solid fa-users" aria-hidden="true"></i> Students
             </a>
+            <a href="#credits" data-view="credits">
+                <i class="fa-solid fa-right-left" aria-hidden="true"></i> Subject Credits
+            </a>
             <a href="#prospectus" data-view="prospectus">
                 <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Curriculum
             </a>
@@ -391,6 +394,14 @@
             </section>
 
             <!-- Prospectus -->
+            <section class="view view-wide" id="view-credits" hidden>
+                <div class="page-head">
+                    <h1 class="page-title">Subject Credits</h1>
+                    <p class="page-sub">Credit subjects passed at a previous school, and keep the list of subjects that can be credited.</p>
+                </div>
+                <div id="subject-credits-body"></div>
+            </section>
+
             <section class="view view-wide" id="view-prospectus" hidden>
 
                 <div class="page-head">
@@ -553,6 +564,7 @@
 <script src="../../shared/js/enrolment/requestref.js"></script>
 <script src="../../shared/js/records/recordgrades.js"></script>
 <script src="../../shared/js/records/credits.js"></script>
+<script src="../../shared/js/records/subjectcredits.js"></script>
 <script src="../../shared/js/records/studentlist.js"></script>
 <script src="../../shared/engine/engine.js"></script>
 <script src="../../shared/js/enrolment/unlocks.js"></script>
