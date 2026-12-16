@@ -206,6 +206,20 @@ ul { list-style: none; }
    from another page rely on this. */
 .side-nav a[hidden] { display: none; }
 
+/* A page that belongs to the one above it (Off-sem sections under Schedule): indented, smaller, joined by a line. */
+.side-nav a.nav-sub {
+    margin-left: 1.25rem;
+    padding-left: 0.7rem;
+    border-left: 2px solid var(--line);
+    border-radius: 0 8px 8px 0;
+    font-size: 0.82rem;
+}
+.side-nav a.nav-sub:hover { padding-left: calc(0.7rem + 2px); }
+.side-nav a.nav-sub.active { border-left-color: var(--indigo); }
+
+/* The Dean's own label of a curriculum version, under its year in the Versions list (db/157). */
+.version-label { font-family: var(--font-sans, inherit); font-size: 0.75rem; color: var(--slate); white-space: normal; }
+
 .side-nav a i { width: 1rem; text-align: center; font-size: 0.85rem; }
 
 .side-nav a:hover { background: var(--canvas); color: var(--ink); }

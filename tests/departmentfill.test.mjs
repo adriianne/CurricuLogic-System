@@ -1,6 +1,6 @@
 // departmentfill.test.mjs
-// 24 Nov 2026: on the Admin's Create account form, "Department / college" follows the chosen programme. A faculty member or a department head is
-// linked to programmes through the college name, so a hand-typed college that differs from the programme's put accounts under the wrong programmes.
+// 16 Dec 2026: on the Admin's Create account form, faculty and Department accounts choose a Department (college) only and cover every
+// active programme of it. A Registrar account asks for nothing but the employee ID. Only a student chooses a programme.
 //
 //   node --test tests/departmentfill.test.mjs
 
@@ -13,93 +13,67 @@ const require = createRequire(import.meta.url);
 const DF = require('../shared/js/accounts/departmentfill.js');
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
-// the colleges as saved on 24 Nov 2026 (Admin -> Programs)
+const CCS = 'College of Computer Studies';
 const PROGRAMMES = [
-    { code: 'ACT', college: 'College of Computer Studies' },
-    { code: 'BSCS', college: 'College of Computer Studies' },
-    { code: 'BSCRIM', college: 'Bachelor of Science in Criminology' },
-    { code: 'BSHM', college: 'College of Science in Hospital Management' },
-    { code: 'NEW', college: '' },
-    { code: 'NONE', college: null },
+    { id: 1, code: 'BSIT', college: CCS, is_active: true },
+    { id: 2, code: 'ACT', college: ' college of computer studies ', is_active: true },
+    { id: 3, code: 'BSN', college: 'College of Nursing', is_active: true },
+    { id: 4, code: 'MIT', college: 'College of Graduate Studies', is_active: false },
+    { id: 5, code: 'NEW', college: '', is_active: true },
 ];
-const pick = (o) => DF.pick({ programmes: PROGRAMMES, role: 'faculty', current: '', onlyIfEmpty: false, ...o });
 
-describe('a programme change (always follows the programme)', () => {
-    test('picking BSCRIM fills its college, for faculty and for department staff', () => {
-        assert.equal(pick({ code: 'BSCRIM' }), 'Bachelor of Science in Criminology');
-        assert.equal(pick({ code: 'BSCRIM', role: 'department' }), 'Bachelor of Science in Criminology');
+describe('the Department choices', () => {
+    test('each college of an active programme, once', () => {
+        const list = DF.colleges(PROGRAMMES.filter((p) => p.code !== 'ACT'));
+        assert.deepEqual(list, [CCS, 'College of Nursing']);
     });
-    test('it replaces what the box held: the old college of another programme', () => {
-        assert.equal(pick({ code: 'BSHM', current: 'College of Computer Studies' }), 'College of Science in Hospital Management');
-    });
-    test('the match on the code ignores case and spaces', () => {
-        assert.equal(pick({ code: ' bscs ' }), 'College of Computer Studies');
-    });
-    test('already right: nothing to change', () => {
-        assert.equal(pick({ code: 'BSCS', current: 'College of Computer Studies' }), null);
-        assert.equal(pick({ code: 'BSCS', current: '  College of Computer Studies  ' }), null);
+    test('nothing to offer', () => {
+        assert.deepEqual(DF.colleges([]), []);
+        assert.deepEqual(DF.colleges(null), []);
     });
 });
 
-describe('a role change (fills a blank box, never overwrites)', () => {
-    test('a blank box is filled', () => {
-        assert.equal(pick({ code: 'BSCS', onlyIfEmpty: true }), 'College of Computer Studies');
-        assert.equal(pick({ code: 'BSCS', onlyIfEmpty: true, current: '   ' }), 'College of Computer Studies');
+describe('what a Department choice covers', () => {
+    test('every active programme of it, by code, ignoring case and spaces', () => {
+        assert.deepEqual(DF.programmesOf(PROGRAMMES, CCS).map((p) => p.code), ['ACT', 'BSIT']);
     });
-    test('a box that already holds something is left alone', () => {
-        assert.equal(pick({ code: 'BSCS', onlyIfEmpty: true, current: 'College of Business' }), null);
-    });
-});
-
-describe('what is never filled', () => {
-    test('a student has no department box', () => assert.equal(pick({ code: 'BSCS', role: 'student' }), null));
-    test('a Registrar\'s department is the Registrar\'s office, not a college', () => assert.equal(pick({ code: 'BSCS', role: 'registrar' }), null));
-    test('no programme chosen yet', () => {
-        assert.equal(pick({ code: '' }), null);
-        assert.equal(pick({ code: undefined }), null);
-        assert.equal(pick({ code: null }), null);
-    });
-    test('a programme with no college set, or one that is not in the list', () => {
-        assert.equal(pick({ code: 'NEW' }), null);
-        assert.equal(pick({ code: 'NONE' }), null);
-        assert.equal(pick({ code: 'XYZ' }), null);
-    });
-    test('no list of programmes, or nothing at all', () => {
-        assert.equal(DF.pick({ role: 'faculty', programmes: null, code: 'BSCS' }), null);
-        assert.equal(DF.pick({ role: 'faculty', programmes: [], code: 'BSCS' }), null);
-        assert.equal(DF.pick(), null);
+    test('never an inactive programme', () => assert.deepEqual(DF.programmesOf(PROGRAMMES, 'College of Graduate Studies'), []));
+    test('nothing chosen covers nothing', () => {
+        assert.deepEqual(DF.programmesOf(PROGRAMMES, ''), []);
+        assert.deepEqual(DF.programmesOf(undefined, CCS), []);
     });
 });
 
 describe('wiring on the Create account page', () => {
     const js = read('features/admin/admindashboard.js');
     const html = read('features/admin/admindashboard.html');
+    const form = html.slice(html.indexOf('id="view-accounts"'), html.indexOf('id="create-account"'));
+    const create = js.slice(js.indexOf('async function createAccount()'), js.indexOf('function signInMode()'));
+    const update = js.slice(js.indexOf('function updateRoleFields()'), js.indexOf('/* The programme code to send for a student'));
+
     test('the module loads before the page script', () => {
         const mod = html.indexOf('shared/js/accounts/departmentfill.js');
-        assert.ok(mod > 0);
-        assert.ok(mod < html.indexOf('src="admindashboard.js"'));
+        assert.ok(mod > 0 && mod < html.indexOf('src="admindashboard.js"'));
     });
-    test('choosing a programme refills the box, always (option A)', () => {
-        assert.ok(js.includes("$('a-program')?.addEventListener('change', () => fillDepartmentFromProgramme(false));"));
+    test('Role and placement comes before Who they are', () => {
+        assert.ok(form.indexOf('Role and placement') < form.indexOf('Who they are'));
     });
-    test('changing the role fills a blank box only', () => {
-        assert.ok(js.includes('fillDepartmentFromProgramme(true);'));
-        const upd = js.slice(js.indexOf('function updateRoleFields()'), js.indexOf('/* The programme code to send for a student'));
-        assert.ok(upd.includes('fillDepartmentFromProgramme(true);'));
+    test('the role names carry no "Staff", and Department is a dropdown', () => {
+        const roles = form.slice(form.indexOf('id="a-role"'), form.indexOf('</select>', form.indexOf('id="a-role"')));
+        assert.doesNotMatch(roles, /Staff/);
+        assert.match(form, /<select id="a-department">/);
     });
-    test('it asks the module with the role, the programmes, the chosen code and what the box holds', () => {
-        const fn = js.slice(js.indexOf('function fillDepartmentFromProgramme('), js.indexOf("$('a-program')?.addEventListener('change', () => fillDepartmentFromProgramme(false));"));
-        for (const part of ["role: $('a-role')?.value", 'programmes: PROGRAMS', "resolveProgramCode($('a-program')?.value ?? '').value", 'current: box.value', 'onlyIfEmpty']) {
-            assert.ok(fn.includes(part), part);
-        }
-        assert.ok(fn.includes('if (next) box.value = next;'));
+    test('only a student is asked for a programme; a Registrar is not asked for a department', () => {
+        assert.ok(update.includes("$('a-program-wrap').hidden         = !isStudent;"));
+        assert.ok(update.includes("$('a-department-wrap').hidden      = !['faculty', 'department'].includes(role);"));
     });
-    test('the programme list the page loads carries the college', () => {
-        // read through readPrograms (db/144), which adds the active flag to these columns and falls back to them alone before that migration
-        assert.ok(js.includes("readPrograms('id, code, name, college')"));
-        assert.ok(/from\('program'\)\.select\(`\$\{columns\}, is_active`\)/.test(js));
+    test('faculty and Department accounts are linked to every programme of the college', () => {
+        assert.ok(create.includes('CurriculogicDepartmentFill.programmesOf(PROGRAMS, department)'));
+        assert.ok(create.includes('set_faculty_programs'));
+        assert.ok(create.includes('set_department_programs'));
     });
-    test('creating an account still reads the box as before (a blank registrar box is still the Registrar\'s office)', () => {
-        assert.ok(js.includes("if (role === 'registrar') return { value: 'Office of the Registrar' };"));
+    test('a Registrar account covers the whole office', () => {
+        assert.ok(create.includes("department = 'Office of the Registrar';"));
+        assert.ok(create.includes("if (programCode || role === 'registrar') params.p_program_code = programCode;"));
     });
 });

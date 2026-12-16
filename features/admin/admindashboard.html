@@ -201,45 +201,20 @@
                     </div>
                     <div class="card-body">
 
-                        <!-- Who they are -->
-                        <div class="form-section">
-                            <div class="form-section-head">
-                                <span class="form-section-title">Who they are</span>
-                            </div>
-                            <div class="form-grid cols-2">
-                                <div class="field">
-                                    <label for="a-first-name">First name</label>
-                                    <input type="text" id="a-first-name" placeholder="Juan" autocomplete="off" maxlength="60">
-                                </div>
-                                <div class="field">
-                                    <label for="a-last-name">Last name</label>
-                                    <input type="text" id="a-last-name" placeholder="Dela Cruz" autocomplete="off" maxlength="60">
-                                </div>
-                                <div class="field field-span-2" id="a-middle-name-wrap" hidden>
-                                    <label for="a-middle-name">Middle name <span class="opt">optional</span></label>
-                                    <input type="text" id="a-middle-name" placeholder="Reyes" autocomplete="off" maxlength="60">
-                                </div>
-                                <div class="field field-span-2">
-                                    <label for="a-email">University email</label>
-                                    <input type="email" id="a-email" placeholder="juan.delacruz@uc.edu.ph" autocomplete="off" maxlength="254">
-                                </div>
-                            </div>
-                        </div>
-
                         <!-- Role and placement -->
                         <div class="form-section">
                             <div class="form-section-head">
                                 <span class="form-section-title">Role and placement</span>
-                                <span class="form-section-sub">What they can do, and which programme they belong to.</span>
+                                <span class="form-section-sub">What they can do, and where they belong.</span>
                             </div>
                             <div class="form-grid cols-3">
                                 <div class="field">
                                     <label for="a-role">Role</label>
                                     <select id="a-role">
                                         <option value="student">University Student</option>
-                                        <option value="faculty">Faculty Staff</option>
-                                        <option value="registrar">Registrar Staff</option>
-                                        <option value="department">Department Staff</option>
+                                        <option value="faculty">Faculty</option>
+                                        <option value="registrar">Registrar</option>
+                                        <option value="department">Department</option>
                                     </select>
                                 </div>
                                 <div class="field" id="a-program-wrap" hidden>
@@ -285,11 +260,34 @@
                                     <input type="text" id="a-previous-program" maxlength="120" autocomplete="off"
                                            placeholder="The programme they came from">
                                 </div>
-                                <div class="field field-span-2" id="a-department-wrap">
-                                    <label for="a-department">Department / college</label>
-                                    <input type="text" id="a-department" list="college-list"
-                                           placeholder="Name of the college or department" autocomplete="off" maxlength="100">
-                                    <datalist id="college-list"></datalist>
+                                <div class="field" id="a-department-wrap">
+                                    <label for="a-department">Department</label>
+                                    <select id="a-department"></select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Who they are -->
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <span class="form-section-title">Who they are</span>
+                            </div>
+                            <div class="form-grid cols-2">
+                                <div class="field">
+                                    <label for="a-first-name">First name</label>
+                                    <input type="text" id="a-first-name" placeholder="Juan" autocomplete="off" maxlength="60">
+                                </div>
+                                <div class="field">
+                                    <label for="a-last-name">Last name</label>
+                                    <input type="text" id="a-last-name" placeholder="Dela Cruz" autocomplete="off" maxlength="60">
+                                </div>
+                                <div class="field field-span-2" id="a-middle-name-wrap" hidden>
+                                    <label for="a-middle-name">Middle name <span class="opt">optional</span></label>
+                                    <input type="text" id="a-middle-name" placeholder="Reyes" autocomplete="off" maxlength="60">
+                                </div>
+                                <div class="field field-span-2">
+                                    <label for="a-email">University email</label>
+                                    <input type="email" id="a-email" placeholder="juan.delacruz@uc.edu.ph" autocomplete="off" maxlength="254">
                                 </div>
                             </div>
                         </div>
