@@ -26,12 +26,15 @@ describe('the form rules (the same as the database)', () => {
     });
     test('each missing piece gets its own message', () => {
         assert.match(C.validateCredit({ ...good, kind: '' }), /another school or another programme/);
-        assert.match(C.validateCredit({ ...good, origin: 'A' }), /school or programme/);
+        assert.match(C.validateCredit({ ...good, origin: 'A' }), /school is optional/);
         assert.match(C.validateCredit({ ...good, oldCode: '' }), /old subject code/);
         assert.match(C.validateCredit({ ...good, oldTitle: 'X' }), /old subject title/);
         assert.match(C.validateCredit({ ...good, subjectId: '' }), /Choose the subject/);
-        assert.match(C.validateCredit({ ...good, reason: '   ' }), /reason, in words/);
-        assert.match(C.validateCredit({ ...good, reason: '12345' }), /reason, in words/);
+        // The reason and the school are optional; something half typed is still pointed out.
+        assert.equal(C.validateCredit({ ...good, reason: '   ', origin: '' }), '');
+        assert.equal(C.validateCredit({ ...good, reason: 'None' }), '');
+        assert.match(C.validateCredit({ ...good, reason: 'TOR' }), /reason is optional/);
+        assert.match(C.validateCredit({ ...good, reason: '12345' }), /reason is optional/);
     });
     test('a shiftee must name the programme; the other types do not', () => {
         assert.match(C.validateType('shiftee', ''), /shifted from/);
@@ -120,15 +123,16 @@ describe('the Registrar card', () => {
         assert.match(b.innerHTML, /MA 101 was credited/);
     });
 
-    test('a revoke needs a reason, then marks the credit revoked and keeps it on the list', async () => {
+    test('a revoke needs no reason, then marks the credit revoked and keeps it on the list', async () => {
         const api = C.memoryApi({ credits: [{ id: 5, subject_id: 1, origin_kind: 'school', origin_name: 'Test College', old_code: 'ZZ 1', old_title: 'Old', grade_number: null,
             reason: 'Checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null }] });
         const b = box(); let reloaded = 0;
         C.mount({ api, studentId: 's1', container: b, onChange: () => { reloaded++; } }); await tick(); await tick();
         assert.match(b.innerHTML, /CRD</);
         b.fire('click', el('revoke', { dataset: { id: '5' } })); await tick();
+        await type(b, 'revoke-reason', 'xx');
         b.fire('click', el('revoke-yes')); await tick();
-        assert.match(b.innerHTML, /Give the reason for taking it back/);
+        assert.match(b.innerHTML, /reason is optional/);
         assert.equal(api.state.credits[0].revoked_at, null);
         await type(b, 'revoke-reason', 'Wrong subject was paired');
         b.fire('click', el('revoke-yes')); await tick(); await tick(); await tick();
@@ -152,11 +156,7 @@ describe('the Registrar card', () => {
         assert.equal(api.state.previous, 'BS Information Systems');
         b.fire('change', el('type', { tag: 'SELECT', value: 'transferee' })); await tick(); await tick();
         b.fire('click', el('save-type')); await tick(); await tick();
-        assert.equal(api.state.type, 'shiftee');                       // a tag that is already set needs a reason first
-        assert.match(b.innerHTML, /Give the reason for changing the type/);
-        await type(b, 'type-reason', 'Papers show a transfer from another school');
-        b.fire('click', el('save-type')); await tick(); await tick();
-        assert.equal(api.state.type, 'transferee');
+                        assert.equal(api.state.type, 'transferee');
         assert.equal(api.state.previous, null);
     });
 
@@ -285,7 +285,8 @@ describe('the Android app shows credits', () => {
 describe('shiftee support (db/151)', () => {
     test('the move form needs a programme and a reason in words', () => {
         assert.match(C.validateMove('', 'Approved shift request'), /Choose the programme/);
-        assert.match(C.validateMove('2', ''), /reason, in words/);
+        assert.equal(C.validateMove('2', ''), '');
+        assert.match(C.validateMove('2', 'ab'), /reason is optional/);
         assert.equal(C.validateMove('2', 'Approved shift request'), '');
     });
 
@@ -415,12 +416,12 @@ describe('a transferee transcript (db/152)', () => {
         C.mount({ api, studentId: 's1', container: b, onChange: () => { reloaded++; } }); await tick(); await tick();
         b.fire('click', el('bulk-open')); await tick();
         b.fire('click', el('bulk-check')); await tick();
-        assert.match(b.innerHTML, /Give the school it comes from/);
+        assert.match(b.innerHTML, /Choose a file first/);      // school and reason are optional
         await type(b, 'b-origin', 'Cebu Institute of Technology'); await type(b, 'b-reason', 'Transcript of records checked');
         b.fire('click', el('bulk-check')); await tick();
         assert.match(b.innerHTML, /Choose a file first/);
         b.fire('change', fileEl(file('transcript.csv', csv))); await tick(); await tick();
-        assert.match(b.innerHTML, /transcript\.csv: 5 lines read/);
+        assert.match(b.innerHTML, /Chosen file: transcript\.csv, 4 subjects read/);
         b.fire('click', el('bulk-check')); await tick(); await tick(); await tick(); await tick(); await tick();
         assert.match(b.innerHTML, /2 ready/);
         assert.match(b.innerHTML, /1 need a subject/);

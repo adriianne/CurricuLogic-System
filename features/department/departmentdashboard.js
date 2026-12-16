@@ -6584,6 +6584,20 @@ async function openStudent(studentRowId) {
     loadStudentFullSections(s, seq);
     loadStudentLateEnrolment(s, seq);
     mountCreditList(s);
+    mountCurriculumCard(s);
+}
+
+/* Move this student to another curriculum year (shared/js/records/curriculumchange.js, db/165). */
+function mountCurriculumCard(s) {
+    const host = $('detail-curriculum-body');
+    const card = $('detail-curriculum-card');
+    if (!host || !card) return;
+    card.hidden = PREVIEW || !window.CurriculogicCurriculumChange;
+    if (card.hidden) return;
+    host.innerHTML = '';
+    const box = document.createElement('div');
+    host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
+    window.CurriculogicCurriculumChange.mount({ supabase, studentId: s.id, container: box, onChanged: () => { fetchStudentById(s.id).then(() => openStudent(s.id)); } });
 }
 
 /* The credited subjects of this student (db/150). The Dean only sees them and can ask the Registrar to revoke one. */
@@ -6703,7 +6717,7 @@ function renderStudentDetails(s, curriculum) {
     $('detail-status').innerHTML = `
         <div class="detail"><dt>University email</dt><dd class="mono">${escapeHtml(s.email || '—')}</dd></div>
         <div class="detail"><dt>Registered</dt><dd>${escapeHtml(longDate(s.created_at))}</dd></div>
-        <div class="detail"><dt>Curriculum</dt><dd>${curriculum || '<span class="dim">Not assigned yet</span>'}</dd></div>
+        <div class="detail"><dt>Prospectus</dt><dd>${curriculum || '<span class="dim">Not assigned yet</span>'}</dd></div>
         <div class="detail"><dt>Record</dt><dd>${record}</dd></div>`;
 }
 
@@ -6795,7 +6809,43 @@ async function loadStudentPlan(s, seq) {
 
 /* The grades, one table per term (newest first). Resolves to the flat records
    for the progress card. */
+/* Correct one mistyped grade on a student's page (db/166). The row turns into a box with Save and Cancel; the database checks the grade,
+   keeps the old value in the audit log and tells the student. */
+let GRADE_EDIT_STUDENT = null;
+
+$('detail-record-body')?.addEventListener('click', async (e) => {
+    const edit = e.target.closest('[data-grade-edit]');
+    if (edit) {
+        const cell = edit.closest('td');
+        cell.innerHTML = `<div class="ge">
+            <input type="text" maxlength="5" value="${escapeHtml(edit.dataset.grade)}" aria-label="New grade for ${escapeHtml(edit.dataset.code)}">
+            <button type="button" class="btn-small ge-save" data-grade-save="${escapeHtml(edit.dataset.gradeEdit)}">Save</button>
+            <button type="button" class="btn-small" data-grade-cancel>Cancel</button></div>
+            <p class="ge-hint" role="status">1.0 to 5.0, or DRP. 3.0 and below passes.</p>`;
+        cell.closest('tr').classList.add('ge-row');
+        cell.querySelector('input').focus();
+        return;
+    }
+    const s = GRADE_EDIT_STUDENT;
+    if (!s) return;
+    if (e.target.closest('[data-grade-cancel]')) { loadStudentRecord(s, DETAIL_SEQ); return; }
+    const save = e.target.closest('[data-grade-save]');
+    if (!save) return;
+    const cell = save.closest('td');
+    const note = cell.querySelector('[role="status"]');
+    save.disabled = true;
+    const { error } = await supabase.rpc('dean_edit_grade', { p_record_id: Number(save.dataset.gradeSave), p_grade: cell.querySelector('input').value });
+    if (error) {
+        save.disabled = false;
+        note.textContent = error.message;
+        note.classList.add('bad');
+        return;
+    }
+    openStudent(s.id);   // the grades, the progress and the units are read again
+});
+
 async function loadStudentRecord(s, seq) {
+    GRADE_EDIT_STUDENT = s;
     const body  = $('detail-record-body');
     const count = $('detail-record-count');
     if (!body) return [];
@@ -6866,7 +6916,7 @@ async function loadStudentRecord(s, seq) {
                         <tr>
                             <th>Code</th><th>Descriptive title</th>
                             <th class="num">Units</th><th class="num">Grade</th>
-                            <th>Status</th>
+                            <th>Status</th><th><span class="sr-only">Correct</span></th>
                         </tr>
                     </thead>
                     <tbody>${g.rows.map((r) => {
@@ -6879,6 +6929,8 @@ async function loadStudentRecord(s, seq) {
                             <td class="num">${escapeHtml(r.units ?? '—')}</td>
                             <td class="num rec-grade ${shown ? escapeHtml(shown.tone) : ''}">${shown ? escapeHtml(shown.grade) : '—'}</td>
                             <td><span class="pg-chip ${escapeHtml(chipClass)}">${escapeHtml(chipText)}</span></td>
+                            <td class="num">${!PREVIEW && r.record_source !== 'credited'
+                                ? `<button type="button" class="btn-small" data-grade-edit="${escapeHtml(r.id)}" data-grade="${escapeHtml(r.grade ?? '')}" data-code="${escapeHtml(r.subject_code ?? '')}">Edit</button>` : ''}</td>
                         </tr>`;
                     }).join('')}</tbody>
                 </table>

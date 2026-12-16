@@ -109,11 +109,12 @@ describe('the credits card answers a claim', () => {
         assert.match(b.innerHTML, /Confirmed: Transferee/);
     });
 
-    test('dismissing needs a reason and leaves the type as it was', async () => {
+    test('dismissing needs no reason and leaves the type as it was', async () => {
         const { b, api } = await mounted({ claimed: 'shiftee', claimedPrevious: 'BS Information Systems' });
         b.fire('click', el('claim-dismiss')); await tick();
+        await type(b, 'claim-reason', 'xx');
         b.fire('click', el('claim-dismiss-yes')); await tick();
-        assert.match(b.innerHTML, /Give the reason for dismissing it/);
+        assert.match(b.innerHTML, /reason is optional/);
         assert.equal(api.state.claimed, 'shiftee');
         await type(b, 'claim-reason', 'Papers show a regular student');
         b.fire('click', el('claim-dismiss-yes')); await tick(); await tick(); await tick(); await tick();
@@ -219,7 +220,7 @@ describe('wrong or missing type: the scenarios', () => {
         assert.match(b.innerHTML, /The credited subjects stay: only the label changed/);
     });
 
-    test('12. a reason is asked only when a tag that is already set is changing; the first tag needs none', async () => {
+    test('12. a reason box shows only when a tag that is already set is changing; the first tag needs none', async () => {
         const { b, api } = await mounted({});                               // Regular: setting the first tag
         b.fire('change', el('type', { tag: 'SELECT', value: 'transferee' })); await tick(); await tick();
         assert.ok(!b.innerHTML.includes('data-cr="type-reason"'));
@@ -228,13 +229,12 @@ describe('wrong or missing type: the scenarios', () => {
         b.fire('change', el('type', { tag: 'SELECT', value: 'returnee' })); await tick(); await tick();
         assert.match(b.innerHTML, /data-cr="type-reason"/);                 // now one is asked
         b.fire('click', el('save-type')); await tick(); await tick();
-        assert.equal(api.state.type, 'transferee');                         // refused without it
-        assert.match(b.innerHTML, /Give the reason for changing the type/);
+        assert.equal(api.state.type, 'returnee');                           // optional: saved without typing one
     });
 
     test('13. the validator and the database rule agree', () => {
-        assert.match(C.validateType('returnee', '', '', true), /Give the reason for changing the type/);
-        assert.match(C.validateType('returnee', '', '12345', true), /Give the reason/);
+        assert.equal(C.validateType('returnee', '', '', true), '');       // empty is saved as "No reason given", which the database accepts
+        assert.match(C.validateType('returnee', '', '12345', true), /reason is optional/);
         assert.equal(C.validateType('returnee', '', 'Papers show a returning student', true), '');
         assert.equal(C.validateType('returnee', '', '', false), '');
         const sql = read('db/155_type_change_reason.sql');

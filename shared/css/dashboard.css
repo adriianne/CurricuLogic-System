@@ -992,6 +992,11 @@ html[data-theme="dark"] .empty:not(:has(> .fa-triangle-exclamation))::before { f
 .msg.success { display: block; background: #ecfdf5; color: #047857; border-left: 3px solid #10b981; }
 .msg.pending { display: block; background: #fef2f2; color: #b91c1c; border-left: 3px solid #ef4444; }
 .msg.warning { display: block; background: #fffbeb; color: #92400e; border-left: 3px solid #f59e0b; }
+/* The credit cards and Subject Credits use "bad" and "ok". Without these two rules their messages stayed hidden (17 Dec 2026). */
+.msg.bad:not(:empty) { display: block; background: #fef2f2; color: #b91c1c; border-left: 3px solid #ef4444; }
+.msg.ok:not(:empty)  { display: block; background: #ecfdf5; color: #047857; border-left: 3px solid #10b981; }
+html[data-theme="dark"] .msg.bad { background: rgba(248, 113, 113, 0.12); color: #fca5a5; border-left-color: #f87171; }
+html[data-theme="dark"] .msg.ok  { background: rgba(52, 211, 153, 0.12); color: #6ee7b7; border-left-color: #34d399; }
 html[data-theme="dark"] .msg.warning { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-left-color: #f59e0b; }
 
 
@@ -5301,3 +5306,24 @@ button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
     .sc-students { max-height: 280px; }
     .sc-empty { min-height: 120px; }
 }
+
+/* The Dean's Prospectus card on a student's page, and the one-grade correction row (17 Dec 2026). */
+.cc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
+.cc-box { display: flex; flex-direction: column; gap: 0.3rem; min-width: 11rem; }
+.cc-grow { flex: 1 1 14rem; max-width: 22rem; }
+.cc-label { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--slate); }
+.cc-now, .cc-box select { height: 2.6rem; border: 1px solid var(--line); border-radius: 8px; padding: 0 0.8rem; font: inherit; font-size: 0.9rem; }
+.cc-now { display: flex; align-items: center; background: var(--canvas); }
+.cc-box select { width: 100%; background: #fff; color: var(--ink); }
+.cc-arrow { height: 2.6rem; display: flex; align-items: center; color: var(--slate); }
+.cc-hint { margin: 0.8rem 0 0; padding: 0.55rem 0.75rem; border-radius: 8px; background: var(--canvas); border: 1px solid var(--line); font-size: 0.82rem; color: var(--slate); }
+.cc-hint.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.ge { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.ge input { width: 4.5rem; padding: 0.35rem 0.5rem; border: 1px solid var(--indigo); border-radius: 6px; font: inherit; font-size: 0.85rem; text-align: center; }
+.ge .ge-save { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+.ge-hint { margin: 0.3rem 0 0; font-size: 0.72rem; color: var(--slate); text-align: right; }
+.ge-hint.bad { color: #b91c1c; font-weight: 600; }
+.ge-row { background: rgba(79, 70, 229, 0.06); }
+html[data-theme="dark"] .cc-now, html[data-theme="dark"] .cc-hint, html[data-theme="dark"] .cc-box select { background: transparent; color: inherit; }
+html[data-theme="dark"] .cc-hint.warn { color: #fcd34d; }
+@media (max-width: 640px) { .cc-arrow { display: none; } .cc-box, .cc-grow { max-width: none; flex: 1 1 100%; } }

@@ -38,7 +38,7 @@ const inWords = (s) => between(s, 5, 300) && letters(s) >= 3;
 function validateCredit(f) {
     const kind = String(f.kind ?? '');
     if (kind !== 'school' && kind !== 'programme') return 'Say whether it comes from another school or another programme.';
-    if (!between(squash(f.origin), 2, 120)) return 'Give the school or programme it comes from (2 to 120 characters).';
+    if (!originOk(f.origin)) return 'The school is optional. Leave it empty, or type 2 to 120 characters.';
     if (!between(squash(f.oldCode), 1, 30)) return 'Give the old subject code (up to 30 characters).';
     if (!between(squash(f.oldTitle), 2, 150)) return 'Give the old subject title (2 to 150 characters).';
     const num = String(f.number ?? '').trim();
@@ -47,25 +47,25 @@ function validateCredit(f) {
         if (!Number.isFinite(n) || n < 1 || n > 5) return 'The number must be between 1.00 and 5.00, or left empty.';
     }
     if (!f.subjectId) return 'Choose the subject of this curriculum that it counts for.';
-    if (!inWords(squash(f.reason))) return 'Give the reason, in words (5 to 300 characters).';
+    if (!reasonOk(f.reason)) return BAD_REASON;
     return '';
 }
 
 /* The type form. A shiftee must name the programme they came from. */
 function validateType(type, previous, reason, reasonRequired) {
     if (!TYPES.some(t => t[0] === type)) return 'Choose a student type.';
-    if (reasonRequired && !inWords(squash(reason))) return 'Give the reason for changing the type, in words (5 to 300 characters).';
+    if (reasonRequired && !reasonOk(reason)) return BAD_REASON;
     const prev = squash(previous);
     if (type === 'shiftee' && !between(prev, 2, 120)) return 'Name the programme the student shifted from (2 to 120 characters).';
     if (type === 'shiftee' && prev === '') return 'Name the programme the student shifted from.';
-    if (reason != null && squash(reason) !== '' && !inWords(squash(reason))) return 'The reason must be 5 to 300 characters, in words.';
+    if (reason != null && !reasonOk(reason)) return BAD_REASON;
     return '';
 }
 
 /* The move form: a curriculum to move to and a reason in words. */
 function validateMove(prospectusId, reason) {
     if (!prospectusId) return 'Choose the programme the student moves to.';
-    if (!inWords(squash(reason))) return 'Give the reason, in words (5 to 300 characters).';
+    if (!reasonOk(reason)) return BAD_REASON;
     return '';
 }
 
@@ -91,6 +91,25 @@ const when = (iso) => {
    subjects: a code, a descriptive title, a grade (optional) and, if the Registrar already knows it, the code it counts for here. */
 
 const MAX_BULK = 80;
+
+/* The reason and the school are optional (17 Dec 2026). The database still wants some text, so an empty box, "none" or "n/a" is saved as
+   these words. Anything else that is typed must still be real words, so a half-typed reason is pointed out instead of thrown away. */
+const NO_REASON = 'No reason given';
+const NO_ORIGIN = 'Not stated';
+const blank = (v) => /^(none|n\/?a|-+)?$/i.test(squash(v));
+const reasonOr = (v) => (blank(v) ? NO_REASON : squash(v));
+const originOr = (v) => (blank(v) ? NO_ORIGIN : squash(v));
+const reasonOk = (v) => inWords(reasonOr(v));
+const originOk = (v) => between(originOr(v), 2, 120);
+const BAD_REASON = 'The reason is optional. Leave it empty, or type at least 5 characters in words.';
+
+/* What the person still has to do on the transcript upload form, in the same order "Check the file" checks it. */
+function nextStep(B) {
+    if (!originOk(B.origin)) return 'Next: empty the school box, or type at least 2 characters.';
+    if (!reasonOk(B.reason)) return 'Next: empty the reason box, or type at least 5 characters in words.';
+    if (!B.table) return 'Next: choose the file.';
+    return 'Next: press Check the file. Nothing is credited until you confirm.';
+}
 
 /* The sample Excel file offered next to "Upload a transcript". The last column is left empty on purpose: the page then suggests the subject. */
 const SAMPLE_ROWS = [
@@ -396,7 +415,7 @@ function mount(opts) {
         <div class="cr-claim" role="group" aria-label="The student's own answer">
             <div><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span><b>The student says they are a ${esc(lower)}</b>${from} when they requested the account. Check their papers, then confirm it or dismiss it.</span></div>
             ${S.dismissing
-                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="claim-reason" value="${esc(S.claimReason)}" placeholder="Why is it dismissed? (5 to 300 characters)">
+                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="claim-reason" value="${esc(S.claimReason)}" placeholder="Why is it dismissed? (optional)">
                     <button type="button" class="btn-small" data-cr="claim-dismiss-yes"${S.busy ? ' disabled' : ''}>Dismiss it</button>
                     <button type="button" class="btn-small" data-cr="claim-dismiss-no">Back</button></div>`
                 : `${needPrev ? `<label class="cr-field"><span>Programme they shifted from</span><input type="text" maxlength="120" data-cr="claim-prev" value="${esc(S.claimPrev)}" placeholder="For example, BS Information Systems"></label>` : ''}
@@ -415,7 +434,7 @@ function mount(opts) {
                 <select data-cr="type">${TYPES.map(([v, l]) => `<option value="${v}"${S.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
             ${S.type === 'shiftee' ? `<label class="cr-field cr-grow"><span>Shifted from (programme)</span>
                 <input type="text" maxlength="120" data-cr="prev" value="${esc(S.previous)}" placeholder="For example, BS Information Systems"></label>` : ''}
-            ${needsReason ? `<label class="cr-field cr-grow"><span>Why is the type changing? (5 to 300 characters)</span>
+            ${needsReason ? `<label class="cr-field cr-grow"><span>Why is the type changing? (optional)</span>
                 <input type="text" maxlength="300" data-cr="type-reason" value="${esc(S.typeReason)}" placeholder="For example, The papers show a regular student"></label>` : ''}
             <button type="button" class="btn-small" data-cr="save-type"${changed && !S.busy ? '' : ' disabled'}>Save type</button>
         </div>
@@ -453,7 +472,7 @@ function mount(opts) {
                 <label class="cr-field cr-grow"><span>Moves to</span>
                     <select data-cr="m-target"><option value="">Choose…</option>${S.targets.map(x => `
                         <option value="${esc(x.prospectus_id)}"${String(m.prospectusId) === String(x.prospectus_id) ? ' selected' : ''}>${esc(x.program_name)} · curriculum ${esc(x.curriculum)}</option>`).join('')}</select></label>
-                <label class="cr-field cr-grow"><span>Reason (5 to 300 characters)</span>
+                <label class="cr-field cr-grow"><span>Reason (optional)</span>
                     <input type="text" maxlength="300" data-cr="m-reason" value="${esc(m.reason)}" placeholder="For example, Approved shift request, 1st semester"></label>
             </div>
             ${S.moveConfirm && t ? `
@@ -483,13 +502,14 @@ function mount(opts) {
             <p class="cr-note">One line per subject the student passed at the other school: the code, the descriptive title and the grade. A fourth column with the code it counts for here is used when you have it.
                 Grades from 1.00 to 3.00 are kept as CRD 1.75; a blank grade or P becomes CRD; anything above 3.00, F, INC, DRP or W is skipped. CSV or Excel, at most ${MAX_BULK} subjects.</p>
             <div class="cr-grid">
-                <label class="cr-field cr-grow"><span>School</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
-                <label class="cr-field cr-grow"><span>Reason (5 to 300 characters)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
+                <label class="cr-field cr-grow"><span>School (optional)</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
+                <label class="cr-field cr-grow"><span>Reason (optional)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
             <label class="cr-field"><span>File (.csv, .xlsx, .xls)</span><input type="file" accept=".csv,.xlsx,.xls" data-cr="b-file"></label>
             <p class="cr-note"><button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button> Replace the example lines with the student's subjects.</p>
-            ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> ${esc(B.fileName)}: ${esc(B.table ? B.table.length : 0)} line${B.table && B.table.length === 1 ? '' : 's'} read.</p>` : ''}
+            ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
+            <p class="cr-note" data-cr="b-next" role="status"><b>${esc(nextStep(B))}</b></p>
             <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>Check the file</button>
                 <button type="button" class="btn-small" data-cr="bulk-close">Cancel</button></div>
         </div>`;
@@ -497,7 +517,7 @@ function mount(opts) {
         <div class="cr-form cr-panel">
             ${panelHead('Check the transcript', 'bulk-close')}
             ${steps(B.stage === 'confirm' ? 3 : 2)}
-            <p class="cr-note">${esc(B.origin)} · ${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
+            <p class="cr-note">${squash(B.origin) ? esc(B.origin) + ' · ' : ''}${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
                 Choose the subject for each line, or untick a line to leave it out.</p>
             <div class="table-wrap"><table class="data-table">
                 <thead><tr><th></th><th>Old code</th><th>Old title</th><th class="num">Grade</th><th>Counts for here</th></tr></thead>
@@ -512,7 +532,7 @@ function mount(opts) {
                     </tr>`).join('')}</tbody></table></div>
             ${B.stage === 'confirm' ? `
             <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credits">
-                <p><b>Credit ${ready.length} subject${ready.length === 1 ? '' : 's'}</b> from ${esc(squash(B.origin))}? They count as passed at once, the student and the Dean get one notice, and prerequisites that need them are open.
+                <p><b>Credit ${ready.length} subject${ready.length === 1 ? '' : 's'}</b> ${squash(B.origin) ? 'from ' + esc(squash(B.origin)) : 'from the transcript'}? They count as passed at once, the student and the Dean get one notice, and prerequisites that need them are open.
                     You can take any credit back later with a reason.</p>
                 <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-yes"${S.busy ? ' disabled' : ''}>Yes, credit them</button>
                     <button type="button" class="btn-small" data-cr="bulk-no">Go back</button></div>
@@ -549,7 +569,7 @@ function mount(opts) {
         const revoked = !!c.revoked_at;
         const action = revoked ? '<span class="pill muted">Revoked</span>'
             : S.revoking === c.id
-                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="revoke-reason" value="${esc(S.revokeReason)}" placeholder="Why is it taken back? (5 to 300 characters)">
+                ? `<div class="cr-revoke"><input type="text" maxlength="300" data-cr="revoke-reason" value="${esc(S.revokeReason)}" placeholder="Why is it taken back? (optional)">
                     <button type="button" class="btn-small" data-cr="revoke-yes">Take it back</button>
                     <button type="button" class="btn-small" data-cr="revoke-no">Keep it</button></div>`
                 : `<button type="button" class="btn-small" data-cr="revoke" data-id="${c.id}">Revoke</button>`;
@@ -589,7 +609,7 @@ function mount(opts) {
                 <label class="cr-field"><span>It comes from</span>
                     <select data-cr="f-kind"><option value="school"${f.kind === 'school' ? ' selected' : ''}>Another school</option>
                         <option value="programme"${f.kind === 'programme' ? ' selected' : ''}>Another programme of this school</option></select></label>
-                <label class="cr-field cr-grow"><span>${f.kind === 'school' ? 'School' : 'Programme'}</span>
+                <label class="cr-field cr-grow"><span>${f.kind === 'school' ? 'School' : 'Programme'} (optional)</span>
                     <input type="text" maxlength="120" data-cr="f-origin" value="${esc(f.origin)}"></label>
                 <label class="cr-field"><span>Old subject code</span><input type="text" maxlength="30" data-cr="f-oldCode" value="${esc(f.oldCode)}"></label>
                 <label class="cr-field cr-grow"><span>Old subject title</span><input type="text" maxlength="150" data-cr="f-oldTitle" value="${esc(f.oldTitle)}"></label>
@@ -601,7 +621,7 @@ function mount(opts) {
             <label class="cr-field"><span>Subject of this curriculum it counts for</span>
                 <select data-cr="f-subject"><option value="">Choose…</option>${S.subjects.map(s => `
                     <option value="${esc(s.id)}"${String(f.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)} (${esc(s.units)} units)</option>`).join('')}</select></label>
-            <label class="cr-field"><span>Reason (5 to 300 characters)</span>
+            <label class="cr-field"><span>Reason (optional)</span>
                 <input type="text" maxlength="300" data-cr="f-reason" value="${esc(f.reason)}" placeholder="For example, Transcript from the old school checked"></label>
             ${S.confirming && sub ? `
             <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credit">
@@ -681,8 +701,8 @@ function mount(opts) {
         else if (k === 'claim-reason') S.claimReason = e.target.value;
         else if (k === 'type-reason') S.typeReason = e.target.value;
         else if (k === 'claim-prev') S.claimPrev = e.target.value;
-        else if (k === 'b-origin') { S.bulk.origin = e.target.value; S.bulk.error = ''; }
-        else if (k === 'b-reason') { S.bulk.reason = e.target.value; S.bulk.error = ''; }
+        else if (k === 'b-origin') { S.bulk.origin = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
+        else if (k === 'b-reason') { S.bulk.reason = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
         else if (k === 'm-reason') { S.move.reason = e.target.value; S.moveConfirm = false; }
         else if (k.startsWith('f-')) { S.form[k.slice(2)] = e.target.value; S.confirming = false; if (k === 'f-oldCode' || k === 'f-oldTitle') S.matches = null; }
     });
@@ -714,7 +734,7 @@ function mount(opts) {
             const bad = validateType(S.type, S.previous, S.typeReason, changing);
             if (bad) { say(bad, true); paint(); return; }
             await run(async () => {
-                const r = await api.setType(studentId, S.type, S.type === 'shiftee' ? squash(S.previous) : null, changing ? squash(S.typeReason) : null);
+                const r = await api.setType(studentId, S.type, S.type === 'shiftee' ? squash(S.previous) : null, changing ? reasonOr(S.typeReason) : null);
                 S.typeReason = '';
                 S.student = { ...S.student, student_type: S.type, previous_program: S.type === 'shiftee' ? squash(S.previous) : null, claimed_type: null, claimed_previous_program: null };
                 say(r && r.changed === false ? 'The type was already set.'
@@ -737,8 +757,8 @@ function mount(opts) {
             if (bad) { S.confirming = false; say(bad, true); paint(); return; }
             await run(async () => {
                 const f = S.form;
-                await api.credit({ studentId, subjectId: Number(f.subjectId), kind: f.kind, origin: squash(f.origin), oldCode: squash(f.oldCode),
-                    oldTitle: squash(f.oldTitle), number: String(f.number).trim(), reason: squash(f.reason), oldSubjectId: f.oldSubjectId ? Number(f.oldSubjectId) : null });
+                await api.credit({ studentId, subjectId: Number(f.subjectId), kind: f.kind, origin: originOr(f.origin), oldCode: squash(f.oldCode),
+                    oldTitle: squash(f.oldTitle), number: String(f.number).trim(), reason: reasonOr(f.reason), oldSubjectId: f.oldSubjectId ? Number(f.oldSubjectId) : null });
                 const name = subjectById(f.subjectId);
                 S.form = { kind: f.kind, origin: f.origin, oldCode: '', oldTitle: '', number: '', subjectId: '', reason: '', oldSubjectId: '' };
                 if (api.oldRecords && !dept) S.old = await api.oldRecords(studentId).catch(() => S.old);
@@ -775,9 +795,9 @@ function mount(opts) {
         }
         else if (k === 'claim-dismiss-yes') {
             const why = squash(S.claimReason);
-            if (!inWords(why)) { say('Give the reason for dismissing it, in words (5 to 300 characters).', true); paint(); return; }
+            if (!reasonOk(why)) { say(BAD_REASON, true); paint(); return; }
             await run(async () => {
-                await api.resolveClaim(studentId, false, null, why);
+                await api.resolveClaim(studentId, false, null, reasonOr(why));
                 S.dismissing = false; S.claimReason = '';
                 await load();
                 say('Dismissed. The type stays as it was.');
@@ -791,8 +811,8 @@ function mount(opts) {
         else if (k === 'bulk-no') { S.bulk.stage = 'preview'; paint(); }
         else if (k === 'bulk-check') {
             const B = S.bulk;
-            if (!between(squash(B.origin), 2, 120)) { B.error = 'Give the school it comes from (2 to 120 characters).'; paint(); return; }
-            if (!inWords(squash(B.reason))) { B.error = 'Give the reason, in words (5 to 300 characters).'; paint(); return; }
+            if (!originOk(B.origin)) { B.error = 'The school is optional. Leave it empty, or type 2 to 120 characters.'; paint(); return; }
+            if (!reasonOk(B.reason)) { B.error = BAD_REASON; paint(); return; }
             if (!B.table) { B.error = 'Choose a file first.'; paint(); return; }
             const lines = readCreditTable(B.table);
             if (!lines.length) { B.error = 'No subject lines were found in the file.'; paint(); return; }
@@ -820,7 +840,7 @@ function mount(opts) {
             const B = S.bulk; const chosen = B.rows.filter(x => x.include && x.subjectId);
             if (!chosen.length) { B.stage = 'preview'; paint(); return; }
             await run(async () => {
-                const res = await api.creditMany({ studentId, kind: 'school', origin: squash(B.origin), reason: squash(B.reason),
+                const res = await api.creditMany({ studentId, kind: 'school', origin: originOr(B.origin), reason: reasonOr(B.reason),
                     items: chosen.map(x => ({ subject_id: Number(x.subjectId), old_code: x.code, old_title: x.title, number: x.number, old_subject_id: null })) });
                 const bad = (res && res.failed) || [];
                 S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' };
@@ -842,7 +862,7 @@ function mount(opts) {
             if (bad) { S.moveConfirm = false; say(bad, true); paint(); return; }
             await run(async () => {
                 const to = S.targets.find(x => String(x.prospectus_id) === String(S.move.prospectusId));
-                await api.shift(studentId, Number(S.move.prospectusId), squash(S.move.reason));
+                await api.shift(studentId, Number(S.move.prospectusId), reasonOr(S.move.reason));
                 S.moving = false; S.moveConfirm = false; S.move = { prospectusId: '', reason: '' };
                 await load();
                 say(`The student was moved${to ? ' to ' + to.program_name : ''} as a shiftee. The old grades are listed below; carry over the subjects that count.`);
@@ -851,9 +871,9 @@ function mount(opts) {
         }
         else if (k === 'revoke-yes') {
             const why = squash(S.revokeReason);
-            if (!inWords(why)) { say('Give the reason for taking it back, in words (5 to 300 characters).', true); paint(); return; }
+            if (!reasonOk(why)) { say(BAD_REASON, true); paint(); return; }
             await run(async () => {
-                await api.revoke(S.revoking, why);
+                await api.revoke(S.revoking, reasonOr(why));
                 S.revoking = null; S.revokeReason = '';
                 [S.credits, S.subjects] = await Promise.all([api.listCredits(studentId), api.listSubjects(studentId, S.student?.prospectus_id)]);
                 say('The credit was taken back. The subject no longer counts as passed.');
