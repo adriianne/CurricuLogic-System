@@ -5242,5 +5242,6 @@ button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
 .stu-tabs [role="tab"]:hover { background: rgba(100, 116, 139, 0.1); color: inherit; }
 .stu-tabs [role="tab"][aria-selected="true"] { color: var(--indigo); border-bottom-color: var(--indigo); }
 .tab-dot { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 50%; background: #d97706; vertical-align: middle; }
+.tab-dot[hidden] { display: none; }
 .stu-reveal { margin: 0 0 6px auto; font-size: 0.8rem; color: var(--slate); }
 @media (max-width: 720px) { .stu-reveal { margin-left: 0; width: 100%; white-space: normal; text-align: left; } }
