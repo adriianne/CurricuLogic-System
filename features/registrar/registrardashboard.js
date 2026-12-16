@@ -1375,6 +1375,7 @@ async function openStudent(studentRowId) {
     const records = loadStudentRecord(s, seq);
     loadStudentPlan(s, seq);
     mountCredits(s, seq);
+    mountYearCard(s);
     records.then(list => renderStudentProgress(s, list, seq));
     records.then(list => renderDegreeAudit(s, list, seq));
     loadVerifiedBy(s, seq);
@@ -1439,6 +1440,20 @@ $('detail-tabs')?.addEventListener('keydown', (e) => {
     const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     next.focus(); selectStudentTab(next.dataset.stuTab, true);
 });
+
+/* Set a student's year level, or give it back to the grades (shared/js/records/yearlevel.js, db/167 and db/168). */
+function mountYearCard(s) {
+    const host = $('detail-year-body');
+    const card = $('detail-year-card');
+    if (!host || !card) return;
+    card.hidden = PREVIEW || !window.CurriculogicYearLevel;
+    if (card.hidden) return;
+    host.innerHTML = '';
+    const box = document.createElement('div');
+    host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
+    window.CurriculogicYearLevel.mount({ supabase, studentId: s.id, container: box,
+        onChanged: () => { fetchStudentById(s.id).then(() => { openStudent(s.id); return refreshAfterChange(); }); } });
+}
 
 /* The "Student type and credits" card (shared/js/records/credits.js, db/150). After a credit or a revoke the grades, the progress and the
    degree audit are read again, because a credited subject counts as passed. */

@@ -130,3 +130,6 @@ insert into public.subject_offering (subject_id, academic_year, term, section, s
 -- db/137: needed by db/159
 create or replace function public._is_active_registrar() returns boolean language sql stable security definer set search_path to 'public' as
 $$ select exists (select 1 from public.registrar_staff r where r.user_id = auth.uid() and r.is_approved) $$;
+
+-- ---- added for db/167 (year level lock): the grades "say" 2nd year here ----
+create function public.year_level_for(p_student uuid) returns integer language sql stable security definer set search_path to 'public' as $$ select 2 $$;

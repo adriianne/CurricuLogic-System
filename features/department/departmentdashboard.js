@@ -6585,6 +6585,20 @@ async function openStudent(studentRowId) {
     loadStudentLateEnrolment(s, seq);
     mountCreditList(s);
     mountCurriculumCard(s);
+    mountYearCard(s);
+}
+
+/* Set a student's year level, or give it back to the grades (shared/js/records/yearlevel.js, db/167). */
+function mountYearCard(s) {
+    const host = $('detail-year-body');
+    const card = $('detail-year-card');
+    if (!host || !card) return;
+    card.hidden = PREVIEW || !window.CurriculogicYearLevel;
+    if (card.hidden) return;
+    host.innerHTML = '';
+    const box = document.createElement('div');
+    host.appendChild(box);   // a new box each time, so an earlier student's listeners are gone
+    window.CurriculogicYearLevel.mount({ supabase, studentId: s.id, container: box, onChanged: () => { fetchStudentById(s.id).then(() => openStudent(s.id)); } });
 }
 
 /* Move this student to another curriculum year (shared/js/records/curriculumchange.js, db/165). */

@@ -123,6 +123,37 @@ describe('the Registrar card', () => {
         assert.match(b.innerHTML, /MA 101 was credited/);
     });
 
+    test('crediting needs only the subject: the old details are taken from it and the search narrows the list', async () => {
+        const b = box(); const api = C.memoryApi(); let sent = null;
+        const credit = api.credit.bind(api); api.credit = async (a) => { sent = a; return credit(a); };
+        C.mount({ api, studentId: 's1', container: b }); await tick(); await tick();
+        b.fire('click', el('open')); await tick();
+        assert.doesNotMatch(b.innerHTML, /data-cr="f-oldCode"|data-cr="f-origin"|data-cr="f-reason"/);
+        assert.match(b.innerHTML, /Search by code or title/);
+        await type(b, 'f-q', 'zzzz');
+        b.fire('change', el('pick', { tag: 'INPUT', value: '3' })); await tick();
+        assert.match(b.innerHTML, /No subject matches that search/);
+        await type(b, 'f-q', '');
+        b.fire('click', el('credit')); await tick();
+        b.fire('click', el('credit-yes')); await tick(); await tick(); await tick();
+        assert.equal(sent.remember, false);                        // nothing to remember: no old code was typed
+        assert.equal(sent.origin, 'Not stated');
+        assert.ok(sent.oldCode && sent.oldTitle);
+        assert.match(b.innerHTML, /Credited from another school or programme/);
+    });
+
+    test('a subject with a very long title can still be credited', async () => {
+        const api = C.memoryApi();
+        api.state.subjects.push({ id: 99, code: 'NCM 112', title: 'Care of Clients '.repeat(10).trim(), units: 14, year_level: 3, term: 1 });
+        const b = box(); C.mount({ api, studentId: 's1', container: b }); await tick(); await tick();
+        b.fire('click', el('open')); await tick();
+        b.fire('change', el('pick', { tag: 'INPUT', value: '99' })); await tick();
+        b.fire('click', el('credit')); await tick();
+        b.fire('click', el('credit-yes')); await tick(); await tick(); await tick();
+        assert.equal(api.state.credits.length, 1);
+        assert.ok(api.state.credits[0].old_title.length <= 150);
+    });
+
     test('a revoke needs no reason, then marks the credit revoked and keeps it on the list', async () => {
         const api = C.memoryApi({ credits: [{ id: 5, subject_id: 1, origin_kind: 'school', origin_name: 'Test College', old_code: 'ZZ 1', old_title: 'Old', grade_number: null,
             reason: 'Checked', credited_at: '2026-12-13T01:00:00Z', revoked_at: null, revoke_reason: null }] });
@@ -319,9 +350,8 @@ describe('shiftee support (db/151)', () => {
         const b = box(); C.mount({ api, studentId: 's1', container: b }); await tick(); await tick();
         assert.match(b.innerHTML, /Carry over/);
         b.fire('click', el('carry', { dataset: { id: '501' } })); await tick(); await tick(); await tick();
-        assert.match(b.innerHTML, /value="IT 101"/);
+        assert.match(b.innerHTML, /Carrying over <b class="mono">IT 101<\/b>/);
         assert.match(b.innerHTML, /value="1\.75"/);
-        assert.match(b.innerHTML, /value="BS Information Technology"/);
         assert.match(b.innerHTML, /Same title/);
         b.fire('change', el('pick', { tag: 'INPUT', value: '1' })); await tick();
         await type(b, 'f-reason', 'Carried over from the old programme');
@@ -330,6 +360,7 @@ describe('shiftee support (db/151)', () => {
         assert.equal(api.state.credits.length, 1);
         assert.equal(api.state.old[0].carried, true);
         assert.match(b.innerHTML, /Carried over/);
+        assert.equal(api.state.credits[0].origin_name, 'BS Information Technology');     // still recorded, though no longer typed
     });
 
     test('the Dean view has no move and no old-record list', async () => {

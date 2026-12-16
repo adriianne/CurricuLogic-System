@@ -260,7 +260,7 @@ function supabaseApi(sb) {
             return need(await sb.rpc('registrar_credit_subject', {
                 p_student: a.studentId, p_subject_id: a.subjectId, p_origin_kind: a.kind, p_origin_name: a.origin,
                 p_old_code: a.oldCode, p_old_title: a.oldTitle, p_number: a.number === '' || a.number == null ? null : Number(a.number),
-                p_reason: a.reason, p_remember: true, p_old_subject_id: a.oldSubjectId ?? null,
+                p_reason: a.reason, p_remember: a.remember !== false, p_old_subject_id: a.oldSubjectId ?? null,
             }));
         },
         async revoke(creditId, reason) { return need(await sb.rpc('registrar_revoke_credit', { p_credit_id: creditId, p_reason: reason })); },
@@ -577,8 +577,9 @@ function mount(opts) {
         <li class="cr-item${revoked ? ' cr-revoked' : ''}">
             <div class="cr-main">
                 <div class="cr-title"><span class="mono">${esc(c.subject?.code ?? '')}</span> <span>${esc(c.subject?.title ?? '')}</span></div>
-                <div class="cr-meta">From <b>${esc(c.origin_name)}</b> · ${esc(c.old_code)} ${esc(c.old_title)}</div>
-                <div class="cr-why">${esc(c.reason)} · ${esc(when(c.credited_at))}${revoked ? ` · <b>Revoked ${esc(when(c.revoked_at))}</b>: ${esc(c.revoke_reason ?? '')}` : ''}</div>
+                <div class="cr-meta">${c.origin_name === NO_ORIGIN && squash(c.old_code).toUpperCase() === squash(c.subject?.code).toUpperCase()
+                    ? 'Credited from another school or programme' : `From <b>${esc(c.origin_name)}</b> · ${esc(c.old_code)} ${esc(c.old_title)}`}</div>
+                <div class="cr-why">${c.reason && c.reason !== NO_REASON ? esc(c.reason) + ' · ' : ''}${esc(when(c.credited_at))}${revoked ? ` · <b>Revoked ${esc(when(c.revoked_at))}</b>: ${esc(c.revoke_reason ?? '')}` : ''}</div>
             </div>
             <div class="cr-grade"><span class="pill ${revoked ? 'muted' : 'ok'}">${esc(gradeOf(c))}</span></div>
             <div class="cr-act">${action}</div>
@@ -590,42 +591,45 @@ function mount(opts) {
         return `<ul class="cr-list">${[...liveCredits(), ...S.credits.filter(c => c.revoked_at)].map(creditItem).join('')}</ul>`;
     }
 
+    /* The subjects to choose from: the search box narrows them; suggested ones come first. */
+    function pickList() {
+        const f = S.form;
+        const words = squash(f.q ?? '').toLowerCase().split(' ').filter(Boolean);
+        const why = new Map((S.matches ?? []).map(m => [String(m.subject_id), m.why]));
+        const found = S.subjects.filter(s => words.every(w => `${s.code} ${s.title}`.toLowerCase().includes(w)))
+            .sort((a, b) => (why.has(String(b.id)) ? 1 : 0) - (why.has(String(a.id)) ? 1 : 0));
+        if (!found.length) return '<p class="cr-note">No subject matches that search.</p>';
+        return found.map(s => `
+            <label class="cr-match"><input type="radio" name="cr-pick" data-cr="pick" value="${esc(s.id)}"${String(f.subjectId) === String(s.id) ? ' checked' : ''}>
+                <span><b class="mono">${esc(s.code)}</b> ${esc(s.title)} <span class="dim">${esc(s.units)} units</span></span>
+                ${why.has(String(s.id)) ? `<span class="pill info">${esc(why.get(String(s.id)))}</span>` : ''}</label>`).join('');
+    }
+
+    /* The old school's details are no longer asked for: what was not typed is taken from the chosen subject. */
+    function filled() {
+        const f = S.form; const sub = subjectById(f.subjectId);
+        // cut to what a credit can hold (one subject title is longer than 150)
+        return { ...f, oldCode: squash(f.oldCode) || squash(sub?.code ?? '').slice(0, 30), oldTitle: squash(f.oldTitle) || squash(sub?.title ?? '').slice(0, 150).trim() };
+    }
+
     function formBlock() {
         if (!S.open) return '';
         const f = S.form;
         const sub = subjectById(f.subjectId);
-        const matches = S.matches
-            ? (S.matches.length ? `<div class="cr-matches" role="radiogroup" aria-label="Suggested subjects">${S.matches.map(m => `
-                <label class="cr-match"><input type="radio" name="cr-pick" data-cr="pick" value="${esc(m.subject_id)}"${String(f.subjectId) === String(m.subject_id) ? ' checked' : ''}>
-                    <span><b class="mono">${esc(m.code)}</b> ${esc(m.title)} <span class="dim">${esc(m.units)} units</span></span>
-                    <span class="pill info">${esc(m.why)}</span></label>`).join('')}</div>`
-                : '<p class="cr-note">No close match in this curriculum. Choose the subject from the list below.</p>')
-            : '<p class="cr-note">Type the old subject, then press Find matches. You can also choose the subject from the list yourself.</p>';
         return `
         <div class="cr-form cr-panel">
             ${panelHead('Credit a subject', 'close')}
-            <div class="cr-step-title">1 · The old subject</div>
-            <div class="cr-grid">
-                <label class="cr-field"><span>It comes from</span>
-                    <select data-cr="f-kind"><option value="school"${f.kind === 'school' ? ' selected' : ''}>Another school</option>
-                        <option value="programme"${f.kind === 'programme' ? ' selected' : ''}>Another programme of this school</option></select></label>
-                <label class="cr-field cr-grow"><span>${f.kind === 'school' ? 'School' : 'Programme'} (optional)</span>
-                    <input type="text" maxlength="120" data-cr="f-origin" value="${esc(f.origin)}"></label>
-                <label class="cr-field"><span>Old subject code</span><input type="text" maxlength="30" data-cr="f-oldCode" value="${esc(f.oldCode)}"></label>
-                <label class="cr-field cr-grow"><span>Old subject title</span><input type="text" maxlength="150" data-cr="f-oldTitle" value="${esc(f.oldTitle)}"></label>
-                <label class="cr-field"><span>Number (optional)</span><input type="text" inputmode="decimal" maxlength="4" data-cr="f-number" value="${esc(f.number)}" placeholder="1.75"></label>
+            ${f.oldSubjectId ? `<p class="cr-note">Carrying over <b class="mono">${esc(f.oldCode)}</b> ${esc(f.oldTitle)}.</p>` : ''}
+            <div class="cr-pickrow">
+            <label class="cr-field cr-grade-in"><span>Grade (optional)</span><input type="text" inputmode="decimal" maxlength="4" data-cr="f-number" value="${esc(f.number)}" placeholder="1.75"></label>
+            <label class="cr-field"><span>Subject it counts for</span>
+                <input type="search" maxlength="80" data-cr="f-q" value="${esc(f.q ?? '')}" placeholder="Search by code or title" autocomplete="off" aria-label="Search subjects"></label>
             </div>
-            <div class="cr-actions"><button type="button" class="btn-small" data-cr="find"${S.busy ? ' disabled' : ''}>Find matches</button></div>
-            <div class="cr-step-title">2 · What it counts for here</div>
-            ${matches}
-            <label class="cr-field"><span>Subject of this curriculum it counts for</span>
-                <select data-cr="f-subject"><option value="">Choose…</option>${S.subjects.map(s => `
-                    <option value="${esc(s.id)}"${String(f.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)} (${esc(s.units)} units)</option>`).join('')}</select></label>
-            <label class="cr-field"><span>Reason (optional)</span>
-                <input type="text" maxlength="300" data-cr="f-reason" value="${esc(f.reason)}" placeholder="For example, Transcript from the old school checked"></label>
+            <div class="cr-matches cr-picklist" role="radiogroup" aria-label="Subjects of this curriculum" data-cr="picklist">${pickList()}</div>
+            <p class="cr-note" role="status">${sub ? `Chosen: <b>${esc(sub.code)}</b> ${esc(sub.title)}` : '<b>Next: pick the subject.</b>'}</p>
             ${S.confirming && sub ? `
             <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credit">
-                <p><b>Credit ${esc(sub.code)} ${esc(sub.title)}</b> from ${esc(squash(f.origin))} (${esc(squash(f.oldCode).toUpperCase())} ${esc(squash(f.oldTitle))})${
+                <p><b>Credit ${esc(sub.code)} ${esc(sub.title)}</b>${
                     String(f.number).trim() !== '' ? ` as <b>CRD ${esc(Number(f.number).toFixed(2))}</b>` : ' as <b>CRD</b>'}?
                     It counts as passed at once, the student and the Dean are told, and prerequisites that need it are open. You can take it back later with a reason.</p>
                 <div class="cr-actions"><button type="button" class="btn-accent" data-cr="credit-yes"${S.busy ? ' disabled' : ''}>Yes, credit it</button>
@@ -704,6 +708,7 @@ function mount(opts) {
         else if (k === 'b-origin') { S.bulk.origin = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
         else if (k === 'b-reason') { S.bulk.reason = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
         else if (k === 'm-reason') { S.move.reason = e.target.value; S.moveConfirm = false; }
+        else if (k === 'f-q') { S.form.q = e.target.value; const list = container.querySelector?.('[data-cr="picklist"]'); if (list) list.innerHTML = pickList(); }
         else if (k.startsWith('f-')) { S.form[k.slice(2)] = e.target.value; S.confirming = false; if (k === 'f-oldCode' || k === 'f-oldTitle') S.matches = null; }
     });
     container.addEventListener('change', async (e) => {
@@ -748,16 +753,17 @@ function mount(opts) {
             if (!code && !title) { say('Type the old subject code or title first.', true); paint(); return; }
             await run(async () => { S.matches = await api.suggest(studentId, code, title); say(''); });
         } else if (k === 'credit') {
-            const bad = validateCredit(S.form);
+            if (!S.form.subjectId) { say('Choose the subject it counts for.', true); paint(); return; }
+            const bad = validateCredit(filled());
             if (bad) { say(bad, true); paint(); return; }
             say(''); S.confirming = true; paint();
         } else if (k === 'credit-no') { S.confirming = false; paint(); }
         else if (k === 'credit-yes') {
-            const bad = validateCredit(S.form);
+            const bad = validateCredit(filled());
             if (bad) { S.confirming = false; say(bad, true); paint(); return; }
             await run(async () => {
-                const f = S.form;
-                await api.credit({ studentId, subjectId: Number(f.subjectId), kind: f.kind, origin: originOr(f.origin), oldCode: squash(f.oldCode),
+                const f = filled();
+                await api.credit({ remember: !!squash(S.form.oldCode), studentId, subjectId: Number(f.subjectId), kind: f.kind, origin: originOr(f.origin), oldCode: squash(f.oldCode),
                     oldTitle: squash(f.oldTitle), number: String(f.number).trim(), reason: reasonOr(f.reason), oldSubjectId: f.oldSubjectId ? Number(f.oldSubjectId) : null });
                 const name = subjectById(f.subjectId);
                 S.form = { kind: f.kind, origin: f.origin, oldCode: '', oldTitle: '', number: '', subjectId: '', reason: '', oldSubjectId: '' };

@@ -5327,3 +5327,21 @@ button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
 html[data-theme="dark"] .cc-now, html[data-theme="dark"] .cc-hint, html[data-theme="dark"] .cc-box select { background: transparent; color: inherit; }
 html[data-theme="dark"] .cc-hint.warn { color: #fcd34d; }
 @media (max-width: 640px) { .cc-arrow { display: none; } .cc-box, .cc-grow { max-width: none; flex: 1 1 100%; } }
+
+/* Credit a subject: the grade box and the searchable subject list (17 Dec 2026). */
+.cr-grade-in { max-width: 10rem; }
+.cr-picklist { max-height: 17rem; overflow-y: auto; }
+.cr-field input[type="search"] { height: 2.6rem; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 0 0.8rem; font: inherit; font-size: 0.9rem; background: #fff; color: var(--ink); }
+html[data-theme="dark"] .cr-field input[type="search"] { background: transparent; color: inherit; }
+
+.cr-pickrow { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.8rem; align-items: end; }
+.cr-pickrow .cr-grade-in { max-width: none; }
+.cr-pickrow input { height: 2.6rem; }
+@media (max-width: 560px) { .cr-pickrow { grid-template-columns: minmax(0, 1fr); } }
+
+/* Year level and Prospectus sit side by side when there is room (17 Dec 2026). */
+.stu-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); gap: 1rem; align-items: stretch; }
+.stu-pair > .card { margin: 0; }
+.stu-pair > .card[hidden] { display: none; }
+.stu-pair .card-head { flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+.stu-pair .card-head .card-note { margin-left: 0; }
