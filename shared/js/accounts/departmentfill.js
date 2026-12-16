@@ -1,20 +1,14 @@
 // departmentfill.js
 //
-// "Department / college" on the Admin's Create account form follows the programme (24 Nov 2026).
+// "Department" on the Admin's Create account form (16 Dec 2026). A faculty member or a Department account is created by
+// choosing a college only; it covers every active programme of that college (Admin -> Programs -> College).
 //
-// Every programme has a college (Admin -> Programs -> College). A faculty member or a department head is linked to programmes THROUGH that
-// college name, so a college typed by hand that differs from the programme's puts the account under the wrong programmes. The box now takes
-// the college of the chosen programme.
+//   colleges(programmes)              -> the colleges of the active programmes, sorted, each once
+//   programmesOf(programmes, college) -> the active programmes of that college, sorted by code (the first is the main one)
 //
-//   pick({ role, programmes, code, current, onlyIfEmpty }) -> the text to put in the box, or null for "leave it as it is"
-//     role         'faculty' | 'department' | 'registrar' | 'student' | ''
-//     programmes   [{ code, college }]  the programmes the Admin has set up
-//     code         the chosen programme's code ('' while none is chosen)
-//     current      what the box holds now
-//     onlyIfEmpty  true when the role changed (fill a blank box, do not overwrite); false when the programme changed (always follow it)
+//   programmes  [{ id, code, college, is_active }]
 //
-// A student has no department box, and a Registrar's department is the Registrar's own office, not a college: neither is filled.
-// Pure function, so it is unit-tested.
+// Pure functions, so they are unit-tested.
 
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -22,18 +16,20 @@
 }(typeof self !== 'undefined' ? self : this, function () {
 'use strict';
 
-function pick({ role, programmes, code, current, onlyIfEmpty = false } = {}) {
-    if (role === 'student' || role === 'registrar') return null;
-    const wanted = String(code ?? '').trim().toLowerCase();
-    if (!wanted) return null;
-    const program = (Array.isArray(programmes) ? programmes : []).find((p) => String(p?.code ?? '').trim().toLowerCase() === wanted);
-    const college = String(program?.college ?? '').trim();
-    if (!college) return null;                                  // the programme has no college set: nothing to follow
-    const now = String(current ?? '').trim();
-    if (onlyIfEmpty && now) return null;
-    if (now === college) return null;                           // already right
-    return college;
+const clean = (v) => String(v ?? '').trim();
+const open = (programmes) => (Array.isArray(programmes) ? programmes : []).filter((p) => p && p.is_active !== false);
+
+function colleges(programmes) {
+    return [...new Set(open(programmes).map((p) => clean(p.college)).filter(Boolean))].sort();
 }
 
-return { pick };
+function programmesOf(programmes, college) {
+    const wanted = clean(college).toLowerCase();
+    if (!wanted) return [];
+    return open(programmes)
+        .filter((p) => clean(p.college).toLowerCase() === wanted)
+        .sort((a, b) => clean(a.code).localeCompare(clean(b.code)));
+}
+
+return { colleges, programmesOf };
 }));

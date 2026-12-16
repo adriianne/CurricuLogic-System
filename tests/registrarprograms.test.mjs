@@ -195,8 +195,8 @@ describe('the pages', () => {
         assert.doesNotMatch(admin, /data-prog-edit|from\('program'\)\s*\.(insert|update)/);
     });
     test('an account for the whole Registrar office sends a blank programme', () => {
-        assert.match(admin, /const wholeOffice = role === 'registrar'/);
-        assert.match(admin, /if \(programCode \|\| wholeOffice\) params\.p_program_code = programCode;/);
+        assert.match(admin, /department = 'Office of the Registrar';/);
+        assert.match(admin, /if \(programCode \|\| role === 'registrar'\) params\.p_program_code = programCode;/);
     });
     test('the Registrar has a Programs page', () => {
         const html = read('features/registrar/registrardashboard.html');

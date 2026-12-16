@@ -1691,10 +1691,11 @@ async function loadProspectusList() {
         return renderVersions();
     }
 
-    const { data, error } = await supabase
-        .from('prospectus')
-        .select('id, program_id, academic_year, academic_term, is_active, published_at, retired_at, created_at')
-        .order('academic_year', { ascending: false });
+    const columns = 'id, program_id, academic_year, academic_term, is_active, published_at, retired_at, created_at';
+    const read = (cols) => supabase.from('prospectus').select(cols).order('academic_year', { ascending: false });
+    let { data, error } = await read(columns + ', label');
+    // Before db/157 the label column does not exist: list the versions without it.
+    if (error && /label/.test(error.message ?? '')) ({ data, error } = await read(columns));
 
     if (error) {
         console.warn('prospectus list failed:', error.message);
@@ -1905,7 +1906,8 @@ function renderVersions() {
                 </thead>
                 <tbody>${VERSIONS.map(v => { const act = versionAction(v, VERSIONS); return `
                     <tr class="version-row" data-open-version="${v.id}" title="Open this curriculum to edit its subjects">
-                        <td class="mono">${escapeHtml(v.academic_year)}</td>
+                        <td class="mono">${escapeHtml(v.academic_year)}${v.label
+                            ? `<div class="version-label">${escapeHtml(v.label)}</div>` : ''}</td>
                         <td class="dim">${termLabel(v.academic_term)}</td>
                         <td class="num">${v.subject_count}</td>
                         <td class="num">${v.student_count
@@ -1989,7 +1991,8 @@ function renderVersions() {
 
     sel.innerHTML = VERSIONS
         .map(v => `<option value="${v.id}">${v.academic_year}–${v.academic_year + 1}` +
-        `${v.is_active ? ' · Active' : v.retired_at ? ' · Retired' : v.published_at ? ' · Published' : ' · Draft'}</option>`)
+        `${v.is_active ? ' · Active' : v.retired_at ? ' · Retired' : v.published_at ? ' · Published' : ' · Draft'}` +
+        `${v.label ? ' · ' + escapeHtml(v.label) : ''}</option>`)
         .join('');
 
     const active = VERSIONS.find(v => v.is_active) ?? VERSIONS[0];
@@ -2025,6 +2028,7 @@ async function createVersion() {
     const year   = Number($('p-year').value);
     const term   = Number($('p-term').value);
     const source = $('p-source').value;
+    const label  = ($('p-label')?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
     if (!Number.isInteger(year) || year < 2000 || year > 2100) {
         return showMsg('pros-msg', 'Enter a four-digit effective year.');
@@ -2039,6 +2043,9 @@ async function createVersion() {
 
     if (PREVIEW) {
         btn.disabled = false;
+        VERSIONS.unshift({ id: Date.now(), academic_year: year, academic_term: term, label: label || null,
+                           is_active: false, published_at: null, subject_count: 0, student_count: 0 });
+        renderVersions();
         return showMsg('pros-msg', 'Version created (preview only — not saved).', 'success');
     }
 
@@ -2054,6 +2061,13 @@ async function createVersion() {
             new_term:  term,
             author:    STAFF_ID,
         }));
+        // copy_prospectus takes no label, so it is written to the new version afterwards.
+        if (!error && label) {
+            const programId = VERSIONS.find(v => v.id === Number(source))?.program_id;
+            const { error: labelError } = await supabase.from('prospectus')
+                .update({ label }).eq('program_id', programId).eq('academic_year', year);
+            if (labelError) console.warn('label not saved:', labelError.message);
+        }
     } else {
         // Resolve the programme id at insert time. The old fallback
         // hardcoded 1, which was only ever right because BSIT happened
@@ -2084,6 +2098,7 @@ async function createVersion() {
             academic_term: term,
             is_active: false,
             created_by: STAFF_ID,
+            ...(label ? { label } : {}),
         }]));
     }
 
@@ -2096,6 +2111,7 @@ async function createVersion() {
             : 'Could not create that version. ' + error.message);
     }
 
+    if ($('p-label')) $('p-label').value = '';
     await loadProspectusList();
 
     if (source) {

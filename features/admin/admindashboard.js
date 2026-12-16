@@ -1780,21 +1780,24 @@ async function createAccount() {
     // A student with no ID yet is fine: leave it blank and the database
     // issues one (db/045). A typed ID is checked there (8 digits, unique).
 
-    // Every role in this form belongs to exactly one programme (db/030) --
-    // a student's decides their curriculum, and a staff role's decides
-    // what the account covers. Every role here needs one chosen, never
-    // assumed.
-    const wholeOffice = role === 'registrar' && !($('a-program')?.value ?? '');
-    const pc = wholeOffice ? { value: '' } : resolveProgramCode($('a-program')?.value ?? '');
-    if (pc.error) return showMsg(boxId, pc.error);
-    const programCode = pc.value;
-
-    // Free-text label only now (db/030 retired the department-text-to-
-    // college matching that used to link faculty to programmes) -- still
-    // asked for because it is a useful human-readable note on the account.
-    const dep = resolveDepartment(role, $('a-department')?.value.trim() ?? '');
-    if (dep.error) return showMsg(boxId, dep.error);
-    const department = dep.value;
+    // Only a student chooses a programme. Faculty and Department accounts choose a Department (college) and cover every
+    // active programme of it; a Registrar account covers the whole office (16 Dec 2026).
+    let programCode = '';
+    let department = '';
+    let covered = [];
+    if (role === 'registrar') {
+        department = 'Office of the Registrar';
+    } else if (role === 'student') {
+        const pc = resolveProgramCode($('a-program')?.value ?? '');
+        if (pc.error) return showMsg(boxId, pc.error);
+        programCode = pc.value;
+        department = PROGRAMS.find(p => p.code === programCode)?.college ?? '';
+    } else {
+        department = $('a-department')?.value ?? '';
+        covered = CurriculogicDepartmentFill.programmesOf(PROGRAMS, department);
+        if (!covered.length) return showMsg(boxId, 'Choose a department.');
+        programCode = covered[0].code;
+    }
 
     if (!sendLink) {
         const pwProblem = CurriculogicPasswordRules.problem(password, role);
@@ -1857,16 +1860,26 @@ async function createAccount() {
             p_year_level: role === 'student' ? yearLevel : null,
             p_declared_path: role === 'student' ? declaredPath : 'existing',
         };
-        // Every role sends one now (db/030) -- only skipped when resolution
-        // above came back empty, in which case the database keeps its own
-        // default rather than being sent an explicit blank.
-        if (programCode || wholeOffice) params.p_program_code = programCode;   // blank = every programme (db/137)
+        // A Registrar sends a blank code (every programme, db/137); a blank is otherwise never sent.
+        if (programCode || role === 'registrar') params.p_program_code = programCode;
 
         const { data, error } = await supabase.rpc('create_user_account', params);
 
         if (error) {
             console.error('create account failed:', error.message);
             return showMsg(boxId, 'Could not create account. ' + error.message);
+        }
+
+        // The other programmes of the chosen department (the account was created with the first one).
+        let coverNote = '';
+        if (covered.length > 1) {
+            const ids = covered.map(p => p.id);
+            const { error: covErr } = role === 'faculty'
+                ? await supabase.rpc('set_faculty_programs', { p_faculty_id: data?.actor_id, p_program_ids: ids })
+                : await supabase.rpc('set_department_programs', { p_department_id: data?.actor_id, p_program_ids: ids });
+            coverNote = covErr
+                ? ` Only ${programCode} could be linked; add the others from the accounts list: ${covErr.message}`
+                : ` Covers ${covered.map(p => p.code).join(', ')}.`;
         }
 
         // The middle name, when one was typed (create_user_account does not take it; db/104 sets it afterwards).
@@ -1902,7 +1915,7 @@ async function createAccount() {
             : (role === 'student' && !studentId && data?.student_id)
                 ? ` Student ID ${data.student_id} was assigned (they sign in with uc-${data.student_id}).`
                 : '';
-        assigned += curriculumNote + backgroundNote + middleNote;
+        assigned += coverNote + curriculumNote + backgroundNote + middleNote;
         if (sendLink) {
             // The account exists whatever happens next, so a failed email is
             // reported on its own and never as a failed creation.
@@ -1960,23 +1973,6 @@ async function fillCurriculumYears() {
 }
 $('a-program')?.addEventListener('change', fillCurriculumYears);
 
-/* "Department / college" follows the programme (shared/js/accounts/departmentfill.js): a faculty member or a department head is linked to
-   programmes THROUGH the college name, so the box takes the college set for the chosen programme on the Programs page. A programme change
-   always refills it; a role change fills it only when it is empty. A Registrar's and a student's department are not colleges: left alone. */
-function fillDepartmentFromProgramme(onlyIfEmpty) {
-    const box = $('a-department');
-    if (!box) return;
-    const next = window.CurriculogicDepartmentFill?.pick({
-        role: $('a-role')?.value,
-        programmes: PROGRAMS,
-        code: resolveProgramCode($('a-program')?.value ?? '').value,
-        current: box.value,
-        onlyIfEmpty,
-    });
-    if (next) box.value = next;
-}
-$('a-program')?.addEventListener('change', () => fillDepartmentFromProgramme(false));
-
 /* "Shifted from" is asked only when the student type is Shiftee. */
 function updatePreviousProgramField() {
     const wrap = $('a-previous-program-wrap');
@@ -2003,9 +1999,8 @@ function clearCreateForm() {
 // createAccount() sends only the pair matching the selected role, and a
 // hidden field the user never touched should not be read as if it were.
 //
-// Programme is shown for every role in this dropdown now (db/030) --
-// faculty, registrar and department staff each belong to exactly one
-// programme too, the same as a student.
+// A student chooses a programme, faculty and Department accounts a
+// Department (college), and a Registrar neither.
 function updateRoleFields() {
     const isStudent = $('a-role').value === 'student';
     $('a-employee-id-wrap').hidden     = isStudent;
@@ -2016,11 +2011,11 @@ function updateRoleFields() {
     fillCurriculumYears();
     $('a-declared-path-wrap').hidden   = !isStudent;
     updatePreviousProgramField();
-    $('a-program-wrap').hidden         = false;
-    // A student's department is not used; their programme is what matters.
-    $('a-department-wrap').hidden      = isStudent;
-    renderProgramPicker();                     // the Registrar has the "All programmes" choice
-    fillDepartmentFromProgramme(true);        // a role change fills a blank box from the chosen programme; it never overwrites one
+    const role = $('a-role').value;
+    $('a-program-wrap').hidden         = !isStudent;
+    $('a-department-wrap').hidden      = !['faculty', 'department'].includes(role);
+    renderProgramPicker();
+    refreshColleges();
 }
 
 /* The programme code to send for a student, from what was typed or picked.
@@ -2047,11 +2042,8 @@ function resolveProgramCode(typed) {
     return { error: `Choose a programme (${codes}).` };
 }
 
-/* The department to send for an account -- a free-text label only since
-   db/030 (staff are linked to their programme through program_id, chosen
-   explicitly via resolveProgramCode() above, not by matching this text to
-   a college). A blank is filled in when there is exactly one college it
-   could mean; the Registrar is university-wide. */
+/* The department to send for an account in a FILE upload -- a free-text label only since db/030. A blank is filled in when
+   there is exactly one college it could mean; the Registrar is university-wide. */
 function resolveDepartment(role, typed) {
     const value = String(typed ?? '').trim();
     if (value) return { value };
@@ -3030,9 +3022,7 @@ let PROGRAM_STATS = new Map();   // program id -> { faculty, students, curriculu
 
 
 /* Colleges the system already knows: on programmes, and as the department
-   text on faculty and department accounts. Offered as suggestions so a
-   college is spelled the same way everywhere, because faculty are linked to
-   a programme by exact match on it. */
+   text on faculty and department accounts (used by the bulk file page). */
 function knownColleges() {
     const set = new Set();
     for (const p of PROGRAMS) if (p.college) set.add(p.college);
@@ -3040,12 +3030,15 @@ function knownColleges() {
     return [...set].sort();
 }
 
+/* The Department dropdown on the Create account form: the colleges of the active programmes. */
 function refreshColleges() {
-    const list = $('college-list');
-    if (list) {
-        list.innerHTML = knownColleges()
-            .map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
-    }
+    const sel = $('a-department');
+    if (!sel) return;
+    const current = sel.value;
+    const list = window.CurriculogicDepartmentFill?.colleges(PROGRAMS) ?? [];
+    sel.innerHTML = (list.length === 1 ? '' : `<option value="">${list.length ? 'Select department…' : 'No department yet'}</option>`) +
+        list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    if (list.includes(current)) sel.value = current;
 }
 
 /* The programme dropdown on the student account form. With one programme
@@ -3056,18 +3049,13 @@ function renderProgramPicker() {
     if (!sel) return;
     const current = sel.value;
 
-    // A Registrar may be made for the whole office (db/137), which is also the only way before any programme exists.
-    const office = $('a-role')?.value === 'registrar';
     const open = activePrograms();       // db/144: only active programmes take a new account
     if (open.length === 0) {
-        sel.innerHTML = office
-            ? '<option value="">All programmes (Registrar\'s Office)</option>'
-            : PROGRAMS.length ? '<option value="">No active programme</option>' : '<option value="">No programmes yet</option>';
+        sel.innerHTML = PROGRAMS.length ? '<option value="">No active programme</option>' : '<option value="">No programmes yet</option>';
         return;
     }
     sel.innerHTML =
-        (office ? '<option value="">All programmes (Registrar\'s Office)</option>'
-            : open.length > 1 ? '<option value="">Select programme…</option>' : '') +
+        (open.length > 1 ? '<option value="">Select programme…</option>' : '') +
         open.map(p =>
             `<option value="${escapeHtml(p.code)}">${escapeHtml(p.code)} — ${escapeHtml(p.name)}</option>`
         ).join('');
