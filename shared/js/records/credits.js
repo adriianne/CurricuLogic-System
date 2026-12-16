@@ -107,8 +107,8 @@ const BAD_REASON = 'The reason is optional. Leave it empty, or type at least 5 c
 function nextStep(B) {
     if (!originOk(B.origin)) return 'Next: empty the school box, or type at least 2 characters.';
     if (!reasonOk(B.reason)) return 'Next: empty the reason box, or type at least 5 characters in words.';
-    if (!B.table) return 'Next: choose the file.';
-    return 'Next: press Check the file. Nothing is credited until you confirm.';
+    if (!B.table && !B.tor) return 'Next: choose the file.';
+    return `Next: press ${B.tor ? 'Evaluate with AI' : 'Check the file'}. Nothing is credited until you confirm.`;
 }
 
 /* The sample Excel file offered next to "Upload a transcript". The last column is left empty on purpose: the page then suggests the subject. */
@@ -215,6 +215,19 @@ function autoPick(matches, ucCode, subjects) {
     return null;
 }
 
+/* A TOR as a PDF or a photo is read by AI (analyze-tor, Department only). Its lines become the same table as a spreadsheet. */
+const TOR_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+const torType = (name) => TOR_TYPES[String(name ?? '').toLowerCase().split('.').pop()] ?? '';
+const MAX_TOR_BYTES = 6_500_000;
+const torTable = (lines) => [['Code', 'Descriptive Title', 'Grade', 'Counts For'], ...lines.map(l => [l.code, l.title, l.grade, l.counts_for])];
+
+async function toBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+}
+
 async function readFileTable(file) {
     const name = String(file?.name ?? '').toLowerCase();
     const buf = await file.arrayBuffer();
@@ -280,6 +293,14 @@ function supabaseApi(sb) {
         /* db/152 */
         async creditMany(a) {
             return need(await sb.rpc('registrar_credit_many', { p_student: a.studentId, p_origin_kind: a.kind, p_origin_name: a.origin, p_reason: a.reason, p_items: a.items }));
+        },
+        async readTor(a) {
+            const { data, error } = await sb.functions.invoke('analyze-tor', { body: { fileBase64: a.fileBase64, mimeType: a.mimeType, subjects: a.subjects } });
+            if (error) {
+                const said = await error.context?.json?.().catch(() => null);
+                throw new Error(said?.error || 'The AI could not read the file. Try again.');
+            }
+            return data?.lines ?? [];
         },
         /* db/151 */
         async listMoveTargets(id) { return need(await sb.rpc('registrar_shift_targets', { p_student: id })) ?? []; },
@@ -355,6 +376,7 @@ function memoryApi(seed = {}) {
             }
             st.log.push('many'); return { ok: true, credited, failed };
         },
+        async readTor() { return seed.tor ?? []; },
         async listMoveTargets() { return st.moved ? [] : st.targets; },
         async shift(id, prospectusId, reason) {
             const t = st.targets.find(x => x.prospectus_id === Number(prospectusId)); if (!t) fail('Choose the active curriculum of the programme the student moves to.');
@@ -457,7 +479,7 @@ function mount(opts) {
         const b = (key, icon, label, on, cls) => `<button type="button" class="${cls}${on ? ' on' : ''}" data-cr="${key}" aria-pressed="${on ? 'true' : 'false'}"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}</button>`;
         return `<div class="cr-toolbar">
             ${b('open', 'fa-plus', 'Credit a subject', S.open, 'btn-small')}
-            ${b('bulk-open', 'fa-file-arrow-up', 'Upload a transcript', S.bulk.open, 'btn-small')}
+            ${b('bulk-open', 'fa-file-arrow-up', dept ? 'Upload a TOR' : 'Upload a transcript', S.bulk.open, 'btn-small')}
             ${S.targets.length ? b('move-open', 'fa-right-left', 'Move to another programme', S.moving, 'btn-small') : ''}
         </div>`;
     }
@@ -497,26 +519,28 @@ function mount(opts) {
         const bad = B.rows.filter(r => r.state === 'bad').length;
         if (B.stage === 'form') return `
         <div class="cr-form cr-panel">
-            ${panelHead('Upload a transcript', 'bulk-close')}
+            ${panelHead(dept ? 'Upload a TOR' : 'Upload a transcript', 'bulk-close')}
             ${steps(1)}
-            <p class="cr-note">One line per subject the student passed at the other school: the code, the descriptive title and the grade. A fourth column with the code it counts for here is used when you have it.
+            ${dept ? '<p class="cr-note"><b>Have the TOR as a PDF or a photo?</b> Choose it and the AI reads it and suggests which subjects it counts for. You check and edit every line before anything is credited. The file is sent to Google Gemini to be read.</p>' : ''}
+            <p class="cr-note">${dept ? 'Or a spreadsheet: one' : 'One'} line per subject the student passed at the other school: the code, the descriptive title and the grade. A fourth column with the code it counts for here is used when you have it.
                 Grades from 1.00 to 3.00 are kept as CRD 1.75; a blank grade or P becomes CRD; anything above 3.00, F, INC, DRP or W is skipped. CSV or Excel, at most ${MAX_BULK} subjects.</p>
             <div class="cr-grid">
                 <label class="cr-field cr-grow"><span>School (optional)</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
                 <label class="cr-field cr-grow"><span>Reason (optional)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
-            <label class="cr-field"><span>File (.csv, .xlsx, .xls)</span><input type="file" accept=".csv,.xlsx,.xls" data-cr="b-file"></label>
+            <label class="cr-field"><span>${dept ? 'TOR (PDF or photo) or spreadsheet' : 'File (.csv, .xlsx, .xls)'}</span><input type="file" accept=".csv,.xlsx,.xls${dept ? ',.pdf,.jpg,.jpeg,.png,.webp' : ''}" data-cr="b-file"></label>
             <p class="cr-note"><button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button> Replace the example lines with the student's subjects.</p>
-            ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
+            ${B.tor ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}</p>` : B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
             <p class="cr-note" data-cr="b-next" role="status"><b>${esc(nextStep(B))}</b></p>
-            <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>Check the file</button>
+            <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>${S.busy && B.tor ? 'Reading the TOR…' : B.tor ? 'Evaluate with AI' : 'Check the file'}</button>
                 <button type="button" class="btn-small" data-cr="bulk-close">Cancel</button></div>
         </div>`;
         return `
         <div class="cr-form cr-panel">
             ${panelHead('Check the transcript', 'bulk-close')}
             ${steps(B.stage === 'confirm' ? 3 : 2)}
+            ${B.ai ? '<p class="cr-hint"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Suggested by AI. It compares titles, codes and units only, so check each line. Lines marked “please check” are not ticked.</p>' : ''}
             <p class="cr-note">${squash(B.origin) ? esc(B.origin) + ' · ' : ''}${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
                 Choose the subject for each line, or untick a line to leave it out.</p>
             <div class="table-wrap"><table class="data-table">
@@ -525,7 +549,7 @@ function mount(opts) {
                     <tr class="${r.state === 'pass' ? '' : 'cr-revoked'}">
                         <td>${r.state === 'pass' ? `<input type="checkbox" data-cr="b-inc" data-i="${i}"${r.include ? ' checked' : ''}${r.subjectId ? '' : ' disabled'} aria-label="Credit line ${esc(r.line)}">` : ''}</td>
                         <td class="mono">${esc(r.code)}</td><td>${esc(r.title)}${r.note ? `<span class="row-sub">${esc(r.note)}</span>` : ''}</td>
-                        <td class="num">${esc(r.number != null ? 'CRD ' + Number(r.number).toFixed(2) : (r.state === 'pass' ? 'CRD' : r.gradeText || '—'))}</td>
+                        <td class="num"><input type="text" class="cr-gradecell" maxlength="12" data-cr="b-grade" data-i="${i}" value="${esc(r.gradeText)}" placeholder="CRD" aria-label="Grade of line ${esc(r.line)}"></td>
                         <td>${r.state !== 'pass' ? '<span class="dim">Skipped</span>' : `<select data-cr="b-pick" data-i="${i}"><option value="">Choose…</option>${[...(r.matches ?? []).map(m => ({ id: m.subject_id, code: m.code, title: m.title })),
                             ...S.subjects.filter(s => !(r.matches ?? []).some(m => m.subject_id === s.id)).map(s => ({ id: s.id, code: s.code, title: s.title }))].map(s => `
                             <option value="${esc(s.id)}"${String(r.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)}</option>`).join('')}</select>${r.why ? ` <span class="pill info">${esc(r.why)}</span>` : ''}`}</td>
@@ -723,11 +747,25 @@ function mount(opts) {
         else if (k === 'm-target') { S.move.prospectusId = e.target.value; S.moveConfirm = false; paint(); }
         else if (k === 'b-file') {
             const file = e.target.files && e.target.files[0]; if (!file) return;
+            S.bulk.tor = null;
+            if (dept && torType(file.name)) {
+                const big = file.size > MAX_TOR_BYTES;
+                S.bulk.table = null; S.bulk.tor = big ? null : file; S.bulk.fileName = big ? '' : file.name; S.bulk.error = big ? 'That file is too large (6 MB maximum).' : '';
+                paint(); return;
+            }
             try { S.bulk.table = await readFileTable(file); S.bulk.fileName = file.name; S.bulk.error = ''; }
             catch (err) { S.bulk.table = null; S.bulk.fileName = ''; S.bulk.error = err.message || 'The file could not be read.'; }
             paint();
         }
         else if (k === 'b-pick') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) { r.subjectId = e.target.value; r.include = !!e.target.value; r.why = ''; } S.bulk.stage = 'preview'; paint(); }
+        else if (k === 'b-grade') {
+            const r = S.bulk.rows[Number(e.target.dataset.i)];
+            if (r) {
+                const g = parseGrade(e.target.value);
+                Object.assign(r, { gradeText: squash(e.target.value), state: g.state, number: g.number, note: g.note, include: g.state === 'pass' && !!r.subjectId });
+            }
+            S.bulk.stage = 'preview'; paint();
+        }
         else if (k === 'b-inc') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) r.include = !!e.target.checked; S.bulk.stage = 'preview'; paint(); }
     });
     container.addEventListener('click', async (e) => {
@@ -819,8 +857,18 @@ function mount(opts) {
             const B = S.bulk;
             if (!originOk(B.origin)) { B.error = 'The school is optional. Leave it empty, or type 2 to 120 characters.'; paint(); return; }
             if (!reasonOk(B.reason)) { B.error = BAD_REASON; paint(); return; }
-            if (!B.table) { B.error = 'Choose a file first.'; paint(); return; }
-            const lines = readCreditTable(B.table);
+            if (!B.table && !B.tor) { B.error = 'Choose a file first.'; paint(); return; }
+            let ai = null;
+            if (B.tor) {
+                B.error = '';
+                await run(async () => {
+                    ai = await api.readTor({ studentId, fileBase64: await toBase64(B.tor), mimeType: torType(B.tor.name),
+                        subjects: S.subjects.map(s => ({ code: s.code, title: s.title, units: s.units })) });
+                });
+                if (!ai) { B.error = S.msg || 'The AI could not read the file. Try again.'; say(''); paint(); return; }
+            }
+            const lines = readCreditTable(ai ? torTable(ai) : B.table);
+            B.ai = !!ai;
             if (!lines.length) { B.error = 'No subject lines were found in the file.'; paint(); return; }
             if (lines.filter(l => l.state === 'pass').length > MAX_BULK) { B.error = 'Credit at most ' + MAX_BULK + ' subjects at a time. Split the file.'; paint(); return; }
             B.error = '';
@@ -832,6 +880,11 @@ function mount(opts) {
                     const pick = autoPick(l.matches, l.ucCode, S.subjects);
                     if (pick && !taken.has(String(pick.id))) { l.subjectId = String(pick.id); l.why = pick.why; l.include = true; taken.add(String(pick.id)); }
                     else { l.subjectId = ''; l.why = ''; l.include = false; if (pick) l.note = 'The same subject as an earlier line: choose another or untick one.'; }
+                    const found = ai?.[l.line - 2];
+                    if (found) {
+                        if (l.subjectId && found.counts_for) { l.why = found.sure ? 'AI: match' : 'AI: please check'; l.include = !!found.sure; }
+                        if (found.why) l.note = [l.note, found.why].filter(Boolean).join(' ');
+                    }
                 }
                 B.rows = lines; B.stage = 'preview';
             });
@@ -892,5 +945,5 @@ function mount(opts) {
     return { reload: load };
 }
 
-return { mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+return { torType, torTable, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
 }));
