@@ -573,6 +573,7 @@ function versionMeta(v, stats) {
         parts.push(`${stats.subjects} subject${stats.subjects === 1 ? '' : 's'}`);
         parts.push(`${stats.units} units`);
     }
+    if (v.cmo) parts.push(`Based on ${v.cmo}`);
     return parts.join(' \u00b7 ');
 }
 
@@ -668,6 +669,10 @@ async function mountVersions(supabase, { select, body, title, programId = null }
             .select('prospectus_id, units, term, is_active')
             .in('prospectus_id', versions.map(v => v.id));
         if (!sub.error) stats = versionStats(sub.data);
+
+        // The CMO each version is based on (db/160). Read on its own, so the page still works where the column is not there.
+        const orders = await supabase.from('prospectus').select('id, cmo').in('id', versions.map(v => v.id));
+        if (!orders.error) for (const o of orders.data ?? []) { const v = versions.find(x => x.id === o.id); if (v) v.cmo = o.cmo; }
 
         const meta = document.createElement('p');
         meta.className = 'pv-meta';

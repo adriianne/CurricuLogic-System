@@ -41,14 +41,14 @@
                 <i class="fa-solid fa-gauge" aria-hidden="true"></i> Dashboard
             </a>
             <a href="#advising" data-view="advising">
-                <i class="fa-solid fa-print" aria-hidden="true"></i> Approved plans
+                <i class="fa-solid fa-print" aria-hidden="true"></i> Approved Subject Plans
                 <span class="nav-count" id="nav-advising" hidden>0</span>
             </a>
             <a href="#students" data-view="students">
                 <i class="fa-solid fa-users" aria-hidden="true"></i> Students
             </a>
             <a href="#prospectus" data-view="prospectus">
-                <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Prospectus
+                <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Curriculum
             </a>
             <a href="#programs" data-view="programs">
                 <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Programs
@@ -107,7 +107,7 @@
 
                 <div class="stats is-slim">
                     <a class="stat stat-link" href="#advising">
-                        <span class="stat-label">Approved plans</span>
+                        <span class="stat-label">Approved Subject Plans</span>
                         <span class="stat-value muted" id="stat-advising">—</span>
                         <span class="stat-hint">Approved by an adviser, ready to print</span>
                         <span class="stat-go">View <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
@@ -146,14 +146,14 @@
 
             </section>
 
-            <!-- Approved plans (read-only: the adviser's approval is final) -->
+            <!-- Approved Subject Plans (read-only: the adviser's approval is final) -->
             <section class="view view-wide" id="view-advising" hidden>
 
                 <!-- Sub-view: queue -->
                 <div id="adv-sub-queue">
 
                     <div class="page-head">
-                        <h1 class="page-title">Approved plans</h1>
+                        <h1 class="page-title">Approved Subject Plans</h1>
                         <p class="page-sub">
                             Subject plans the faculty adviser has approved for enrollment.
                             Nothing here needs a decision: look a plan up and reprint its
@@ -173,7 +173,7 @@
                             <div class="search-wrap">
                                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                                 <input type="search" id="adv-search" placeholder="Search name, student ID or reference"
-                                       autocomplete="off" aria-label="Search approved plans" maxlength="100">
+                                       autocomplete="off" aria-label="Search approved subject plans" maxlength="100">
                             </div>
                             <select id="adv-term" aria-label="Filter by term">
                                 <option value="all">All terms</option>
@@ -209,7 +209,7 @@
                     <div class="page-head">
                         <a href="#advising" class="back-link">
                             <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-                            <span>Back to approved plans</span>
+                            <span>Back to approved subject plans</span>
                         </a>
                         <h1 class="page-title" id="adv-detail-name">Plan</h1>
                         <p class="page-sub" id="adv-detail-sub"></p>
@@ -394,7 +394,7 @@
             <section class="view view-wide" id="view-prospectus" hidden>
 
                 <div class="page-head">
-                    <h1 class="page-title">Prospectus</h1>
+                    <h1 class="page-title">Curriculum</h1>
                     <p class="page-sub">
                         The curriculum a student's record is checked against. Read-only —
                         subjects and prerequisites are authored by Department Staff.
@@ -405,7 +405,7 @@
 
                 <section class="card">
                     <div class="card-head">
-                        <span class="card-title" id="pros-title">Prospectus</span>
+                        <span class="card-title" id="pros-title">Curriculum</span>
                         <span class="card-note">
                             <label for="pros-version">Curriculum year</label>
                             <select id="pros-version"></select>
@@ -467,7 +467,7 @@
                         <div class="prof-stats">
                             <div class="prof-stat"><strong id="prof-stat-students">&mdash;</strong><span>Students</span></div>
                             <div class="prof-stat"><strong id="prof-stat-verified">&mdash;</strong><span>Grades on file</span></div>
-                            <div class="prof-stat"><strong id="prof-stat-plans">&mdash;</strong><span>Approved plans</span></div>
+                            <div class="prof-stat"><strong id="prof-stat-plans">&mdash;</strong><span>Approved Subject Plans</span></div>
                         </div>
                     </div>
                 </section>

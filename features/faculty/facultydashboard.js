@@ -1109,6 +1109,9 @@ async function loadStudentPlan(s, seq) {
     const label = $('detail-term-label');
     if (!body) return;
     body.innerHTML = '<div class="empty"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><h3>Loading</h3></div>';
+    // the previous student's requests must not stay on screen while this one loads
+    const requestsBox = $('detail-requests-body');
+    if (requestsBox) { requestsBox.innerHTML = '<p class="dim">Loading</p>'; setText('detail-requests-note', ''); }
 
     const RS = window.CurriculogicRequestStatus;
     let requests;
@@ -1132,6 +1135,7 @@ async function loadStudentPlan(s, seq) {
             console.warn('plan load failed:', error.message);
             body.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                 <h3>Could not load the plan</h3><p>${escapeHtml(error.message)}</p></div>`;
+            if (requestsBox) requestsBox.innerHTML = '<p class="dim">Could not load the requests.</p>';
             return;
         }
         requests = data ?? [];
@@ -1141,6 +1145,7 @@ async function loadStudentPlan(s, seq) {
     if (seq !== DETAIL_SEQ) return;
     const termText = cfg ? window.CurriculogicTerm.formatLabel(cfg.term, cfg.year) : '';
     if (label) label.textContent = termText;
+    renderStudentRequests(requests, seq);
 
     const plan = SL().pickPlan(requests, cfg, RS.finalApproved);
     if (!plan) {
@@ -1182,6 +1187,54 @@ async function loadStudentPlan(s, seq) {
                 </tbody>
             </table>
         </div>`;
+}
+
+/* Every request this student sent, newest first, each with a preview of its subjects. View only: reviewing stays
+   under Advising requests. */
+async function renderStudentRequests(requests, seq) {
+    const box = $('detail-requests-body');
+    if (!box) return;
+    setText('detail-requests-note', requests.length ? `${requests.length} sent` : '');
+    if (!requests.length) { box.innerHTML = '<p class="dim">This student has not sent a subject request yet.</p>'; return; }
+
+    const RS = window.CurriculogicRequestStatus;
+    if (!PREVIEW) {
+        await Promise.all(requests.map(r => window.CurriculogicSectionMeetings.attach(supabase, r.request_item ?? [], r.requested_year, r.requested_term)));
+        if (seq !== DETAIL_SEQ) return;
+    }
+    const pill = (kind, text) => `<span class="pill ${kind}">${escapeHtml(text)}</span>`;
+    const stageOf = (r) => RS.finalApproved(r) ? pill('ok', 'Approved')
+        : RS.withdrawn?.(r) ? pill('muted', 'Withdrawn')
+        : RS.sentBack(r) ? pill('bad', 'Closed')
+        : r.status === 'rejected' ? pill('bad', 'Not approved')
+        : pill('waiting', 'Waiting for review');
+    const itemPill = (s) => s === 'approved' ? pill('ok', 'approved')
+        : s === 'rejected' ? pill('bad', 'rejected')
+        : pill('waiting', 'not decided');
+
+    box.innerHTML = requests.map(r => {
+        const items = r.request_item ?? [];
+        const ref = window.CurriculogicRequestRef?.format(r.id, r.created_at) ?? `Request ${r.id}`;
+        const term = [termLabel(r.requested_term), r.requested_year].filter(Boolean).join(' ');
+        return `
+        <details class="fold">
+            <summary><span class="mono">${escapeHtml(ref)}</span> ${stageOf(r)}
+                <span class="card-note">${escapeHtml([term, `${items.length} subject${items.length === 1 ? '' : 's'}`, `sent ${longDate(r.created_at)}`].filter(Boolean).join(' · '))}</span></summary>
+            <div class="table-wrap"><table class="data-table">
+                <thead><tr><th>Code</th><th>Descriptive title</th><th class="num">Units</th><th>Decision</th></tr></thead>
+                <tbody>${items.map(i => `
+                    <tr>
+                        <td class="mono">${escapeHtml(i.subject?.code ?? '')}</td>
+                        <td>${escapeHtml(i.subject?.title ?? '')}
+                            <span class="row-sub">${escapeHtml(window.CurriculogicSectionMeetings.scheduleText(i, window.ScheduleConflicts.describeMeetings))}</span>
+                            ${i.remarks ? `<span class="row-sub">Note: ${escapeHtml(i.remarks)}</span>` : ''}</td>
+                        <td class="num">${escapeHtml(i.subject?.units ?? '—')}</td>
+                        <td>${itemPill(i.status)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table></div>
+        </details>`;
+    }).join('');
 }
 
 /* How far through the degree, and which curriculum they follow. */

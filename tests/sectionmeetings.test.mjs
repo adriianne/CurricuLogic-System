@@ -118,7 +118,7 @@ describe('the pages', () => {
     });
     test('the adviser also sees the lab on a student\'s plan (the Students page)', () => {
         assert.match(faculty, /CurriculogicSectionMeetings\.attach\(supabase, items, plan\.requested_year, plan\.requested_term\)/);
-        assert.equal((faculty.match(/CurriculogicSectionMeetings\.scheduleText\(/g) || []).length, 2);
+        assert.equal((faculty.match(/CurriculogicSectionMeetings\.scheduleText\(/g) || []).length, 3);   // request detail, This term, Subject requests
         assert.match(faculty, /id, status, remarks, subject_id,\s+subject:subject_id/);
     });
     test('the Registrar does the same on the approved plan and on a student\'s plan', () => {

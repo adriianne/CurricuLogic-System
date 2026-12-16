@@ -957,3 +957,7 @@
 .cb-yearmodal .cbp-body { padding-bottom: 0.5rem; }
 .cb-cf-foot .cb-cf-danger { background: #DC2626; border-color: #DC2626; color: #FFF; }
 .cb-cf-foot .cb-cf-danger:hover { background: #B91C1C; }
+/* "Based on (CMO)" in the curriculum year bar (db/160) */
+.cb .cb-version { flex-wrap: wrap; }
+.cb .cb-cmo { display: flex; flex-direction: column; gap: 4px; flex: 1 1 100%; font-size: 0.8rem; font-weight: 600; }
+.cb .cb-cmo input { padding: 8px 10px; border: 1px solid #C7D2FE; border-radius: 8px; font: inherit; font-weight: 400; background: #fff; color: #0f172a; }

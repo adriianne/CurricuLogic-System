@@ -93,7 +93,7 @@ describe('the builder: open(), remembering the year, and unsaved changes', () =>
         assert.ok(m.includes('prospectusId: keep'));
     });
     test('"unsaved" is the table against what was loaded or saved, never a guess from clicks', () => {
-        assert.ok(builder.includes('const isDirty = () => sig() !== SAVED_SIG;'));
+        assert.ok(builder.includes('const isDirty = () => sig() !== SAVED_SIG || cleanCmo(CMO) !== CMO_SAVED;'));
         const sig = slice(builder, 'function sig()', 'const isDirty');
         for (const part of ['SC.clean(r.code)', 'r.title', 'r.lec', 'r.lab', 'r.year', 'r.term', 'r.electiveType', 'r.category', 'prereqs']) {
             assert.ok(sig.includes(part), part);

@@ -84,10 +84,10 @@ function previewRequested() {
 
 const VIEWS = {
     dashboard: 'Dashboard',
-    advising:  'Approved plans',
+    advising:  'Approved Subject Plans',
     students:  'Students',
     student:   'Student detail',
-    prospectus:'Prospectus',
+    prospectus:'Curriculum',
     programs:  'Programs',
     profile:   'Profile',
 };
@@ -649,7 +649,7 @@ function renderStats() {
 }
 
 /* The header sentence and the "Needs attention" list: what is waiting for the Registrar, from numbers this page
-   already has (the records still to verify and the approved plans). Account requests are no longer here: since
+   already has (the records still to verify and the approved subject plans). Account requests are no longer here: since
    db/095 the EDP list approves a matching registration, so the Registrar has no queue of accounts to review. */
 function renderDashboardSummary() {
     const DS = window.DashboardSummary;
@@ -685,7 +685,7 @@ function renderDashboardSummary() {
     if (ADVISING_COUNT > 0) {
         items.push({
             level: 'info',
-            title: DS.count(ADVISING_COUNT, 'approved plan'),
+            title: DS.count(ADVISING_COUNT, 'approved subject plan'),
             detail: 'Approved by an adviser, ready to print.',
             go: '#advising', label: 'Open plans',
         });
@@ -697,7 +697,7 @@ function renderDashboardSummary() {
     setText('hero-line', DS.sentence([
         COUNTS.claims > 0 && DS.count(COUNTS.claims, 'student') + ' to check',
         unverified > 0 && DS.count(unverified, 'approved student') + ' waiting for grades',
-    ], ADVISING_COUNT > 0 ? 'Nothing is waiting for you. ' + DS.count(ADVISING_COUNT, 'approved plan') + ' ready.' : 'Nothing is waiting for you right now.'));
+    ], ADVISING_COUNT > 0 ? 'Nothing is waiting for you. ' + DS.count(ADVISING_COUNT, 'approved subject plan') + ' ready.' : 'Nothing is waiting for you right now.'));
     $('hero-line')?.classList.toggle('is-alert', items.some(i => i.level === 'full'));
 
     setText('attention-note', items.length ? DS.count(items.length, 'item') : '');
@@ -1875,7 +1875,7 @@ const statusLabel = (s) =>
 let REGISTRAR_PROGRAM_IDS = [];
 
 /* What the header programme switch has chosen: 'all' (every programme this Registrar covers) or one programme id. It
-   scopes the Approved plans list, the Students list and the dashboard numbers. The database rules already limit
+   scopes the Approved Subject Plans list, the Students list and the dashboard numbers. The database rules already limit
    everything to the programmes covered, so 'all' needs no filter. */
 let PROGRAM_SCOPE = 'all';
 let PROGRAM_SWITCH = null;
@@ -2043,7 +2043,7 @@ async function ensureMatchPool() {
     renderRequests();
 }
 
-/* Approved plans. The adviser's approval is final (shared/js/enrolment/requeststatus.js),
+/* Approved Subject Plans. The adviser's approval is final (shared/js/enrolment/requeststatus.js),
    so this is not a queue to decide: it lists the plans an adviser approved and
    lets the Registrar look one up and reprint its enrollment form. The
    Registrar's own checks come earlier: confirming who a student is (account
@@ -2096,7 +2096,7 @@ function refreshProgramSwitch() {
 }
 
 /* A new choice: the student list from page 1, the programme report, the prospectus. Only the Students and Prospectus tabs
-   have the filter; the Dashboard and Approved plans always show every programme this Registrar covers. */
+   have the filter; the Dashboard and Approved Subject Plans always show every programme this Registrar covers. */
 async function applyProgramScope() {
     if (LIST.loaded) { LIST.page = 1; loadStudentList(); }
     if (parseHash().name === 'students') loadProgramReport();
@@ -2178,7 +2178,7 @@ function renderAdvisingList() {
     if (!queue) return;
 
     const list = filteredPlans();
-    // Approved plans cover every programme this Registrar covers; the programme filter belongs to Students and Prospectus.
+    // Approved Subject Plans cover every programme this Registrar covers; the programme filter belongs to Students and Prospectus.
     const inScope = ADV_PLANS;
     const partial = inScope.filter(r => r.status === 'partially_approved').length;
     if (countEl) {
@@ -2191,7 +2191,7 @@ function renderAdvisingList() {
         queue.innerHTML = ADV_PLANS.length === 0
             ? `<div class="empty">
                    <i class="fa-solid fa-inbox" aria-hidden="true"></i>
-                   <h3>No approved plans yet</h3>
+                   <h3>No approved subject plans yet</h3>
                    <p>Plans appear here once a faculty adviser approves them.</p>
                </div>`
             : `<div class="empty">
@@ -2302,7 +2302,7 @@ async function loadAdvisingQueue({ quiet = false } = {}) {
             <div class="empty">
                 <i class="fa-solid fa-flask" aria-hidden="true"></i>
                 <h3>Preview mode</h3>
-                <p>The approved plans read live data and are not simulated here.</p>
+                <p>The approved subject plans read live data and are not simulated here.</p>
             </div>`;
         const c = $('adv-queue-count');
         if (c) c.textContent = '';
@@ -2526,7 +2526,7 @@ async function loadAdvisingCount() {
     }
     if (!supabase) return;
 
-    // Approved plans, not counting the old ones the Registrar sent back.
+    // Approved Subject Plans, not counting the old ones the Registrar sent back.
     // With one programme chosen, count only plans whose student is in it (an inner join on the student).
     let countQuery = supabase
         .from('request')
@@ -2639,9 +2639,9 @@ const ONBOARDING_STEPS = [
     { view: 'dashboard', target: null, title: 'Welcome to CurricuLogic', text: 'You are in the Registrar\'s Office. This one-minute tour shows where things are. You can take it again any time from the Getting started box.' },
     { view: 'dashboard', target: '#ob-card', title: 'Getting started', text: 'These steps tick themselves as the school is set up. Some belong to the Administrator or the Dean, and show who is expected to do them.' },
     { view: 'dashboard', target: '#term-card', title: 'Academic term', text: 'Your office sets the school term here. When you change it, every student, faculty member and the Department switch to it right away.' },
-    { view: 'advising', target: '.side-nav a[data-view="advising"]', title: 'Approved plans', text: 'Plans the faculty adviser has approved. Nothing here needs a decision: look a plan up and reprint its enrollment form if a student needs another copy.' },
+    { view: 'advising', target: '.side-nav a[data-view="advising"]', title: 'Approved Subject Plans', text: 'Plans the faculty adviser has approved. Nothing here needs a decision: look a plan up and reprint its enrollment form if a student needs another copy.' },
     { view: 'students', target: '.side-nav a[data-view="students"]', title: 'Students', text: 'Every registered student. Search by name or ID, then open a record to review and verify their grades.' },
-    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Prospectus', text: 'The curriculum a student\'s record is checked against. Read-only: the Dean\'s office writes the curricula.' },
+    { view: 'prospectus', target: '.side-nav a[data-view="prospectus"]', title: 'Curriculum', text: 'The curriculum a student\'s record is checked against. Read-only: the Dean\'s office writes the curricula.' },
     { view: 'programs', target: '.side-nav a[data-view="programs"]', title: 'Programs', text: 'Add the colleges and degree programmes here. Yours is the office that owns this list. The Administrator then creates the accounts for each programme.' },
     { view: 'profile', target: '.side-nav a[data-view="profile"]', title: 'Profile', text: 'Your details and your photo.' },
     { view: 'dashboard', target: null, final: true, title: 'Congratulations, you\'re set!', text: 'Enjoy your work in the Registrar\'s Office! You can take the tour again any time from the Getting started box.', button: 'Get started' },

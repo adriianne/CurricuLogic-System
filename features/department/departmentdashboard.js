@@ -1693,7 +1693,9 @@ async function loadProspectusList() {
 
     const columns = 'id, program_id, academic_year, academic_term, is_active, published_at, retired_at, created_at';
     const read = (cols) => supabase.from('prospectus').select(cols).order('academic_year', { ascending: false });
-    let { data, error } = await read(columns + ', label');
+    let { data, error } = await read(columns + ', label, cmo');
+    // Before db/160 there is no cmo column.
+    if (error && /cmo/.test(error.message ?? '')) ({ data, error } = await read(columns + ', label'));
     // Before db/157 the label column does not exist: list the versions without it.
     if (error && /label/.test(error.message ?? '')) ({ data, error } = await read(columns));
 
@@ -1907,7 +1909,8 @@ function renderVersions() {
                 <tbody>${VERSIONS.map(v => { const act = versionAction(v, VERSIONS); return `
                     <tr class="version-row" data-open-version="${v.id}" title="Open this curriculum to edit its subjects">
                         <td class="mono">${escapeHtml(v.academic_year)}${v.label
-                            ? `<div class="version-label">${escapeHtml(v.label)}</div>` : ''}</td>
+                            ? `<div class="version-label">${escapeHtml(v.label)}</div>` : ''}${v.cmo
+                            ? `<div class="version-label">Based on ${escapeHtml(v.cmo)}</div>` : ''}</td>
                         <td class="dim">${termLabel(v.academic_term)}</td>
                         <td class="num">${v.subject_count}</td>
                         <td class="num">${v.student_count

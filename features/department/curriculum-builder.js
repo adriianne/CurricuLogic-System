@@ -284,6 +284,40 @@ const filled  = () => ROWS.filter(r => r.code.trim() || r.title.trim());
 let SAVED_SIG = '[]';
 let MOUNTED_PROGRAM;           // the programme the builder was last mounted for; undefined before the first mount
 
+/* The CHED Memorandum Order the curriculum is based on (db/160): read from the file, correctable, saved with the year.
+   CMO_FOR is the curriculum year the box holds; null means a year that is not saved yet. */
+let CMO = '', CMO_SAVED = '', CMO_FOR = null;
+const cleanCmo = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+async function syncCmo() {
+    const id = OPTS.prospectusId ?? null;
+    if (id === CMO_FOR) return;
+    CMO_FOR = id;
+    CMO = CMO_SAVED = '';
+    paintCmo();
+    if (!id) return;
+    // before db/160 the column does not exist: the box then stays empty
+    const { data, error } = await SB.from('prospectus').select('cmo').eq('id', id).maybeSingle();
+    if (error || CMO_FOR !== id || CMO !== CMO_SAVED) return;
+    CMO = CMO_SAVED = data?.cmo ?? '';
+    paintCmo();
+}
+
+function paintCmo() {
+    const box = document.getElementById('cb-cmo');
+    if (box && box.value !== CMO) box.value = CMO;
+    refreshDirty();
+}
+
+async function saveCmo() {
+    const value = cleanCmo(CMO);
+    if (!OPTS.prospectusId || value === CMO_SAVED) return;
+    const { error } = await SB.from('prospectus').update({ cmo: value || null }).eq('id', OPTS.prospectusId);
+    if (error) { console.warn('CMO not saved:', error.message); return OPTS.onError?.('The CMO reference was not saved. ' + error.message); }
+    CMO_SAVED = value;
+    refreshDirty();
+}
+
 function sig() {
     const codeOf = (uid) => ROWS.find(x => x.uid === uid)?.code ?? '';
     return JSON.stringify(filled().map(r => [
@@ -293,7 +327,7 @@ function sig() {
     ]));
 }
 
-const isDirty = () => sig() !== SAVED_SIG;
+const isDirty = () => sig() !== SAVED_SIG || cleanCmo(CMO) !== CMO_SAVED;
 
 function refreshDirty() {
     const badge = document.getElementById('cb-unsaved');
@@ -721,6 +755,9 @@ function versionHtml() {
                 <option value="__custom__">+ Create Year…</option>
             </select>
         </div>
+        <label class="cb-cmo">Based on (CMO)
+            <input type="text" id="cb-cmo" maxlength="120" autocomplete="off" value="${esc(CMO)}" placeholder="e.g. CMO No. 25 series of 2015">
+        </label>
     </div>`;
 }
 
@@ -1054,6 +1091,7 @@ function formatBytes(n) {
 }
 
 function render() {
+    void syncCmo();   // the box follows the curriculum year on screen
     const tabs = [1, 2, 3, 4].map(y => {
         const bad = ROWS.filter(r => r.year === y && r.errors.length).length;
         return `<button class="cb-tab${TAB === y ? ' on' : ''}" data-tab="${y}">
@@ -1977,6 +2015,7 @@ async function analyzeDocumentSteps(file, myRun) {
     if (SCAN_REPORT) SCAN_REPORT.rowsRef = ROWS;
     // What the file says about itself, kept for the pre-flight: the year and the programme it is printed for.
     SCAN_DOC = { year: data.academic_year ?? null, name: data.program_name ?? null };
+    if (cleanCmo(data.cmo)) CMO = cleanCmo(data.cmo);
     await finishStage(5, began);   // 5 Totals checked is done; 6 begins
     if (stale()) return;
     began = Date.now();
@@ -2019,6 +2058,7 @@ const analyzeDocument = SingleFlight.guard(analyzeDocumentRun, {
 /* CANCEL (21 Nov 2026): the file goes, the scan's card and circles go, and the table is cleared. The table then shows what the
    DATABASE holds for the selected year (its saved subjects, or nothing for a new year); nothing saved is ever deleted here. */
 function discardUpload(message = 'Cancelled. The file was removed and the table cleared.') {
+    CMO = CMO_SAVED;
     PENDING_AI_FILE = null;
     if (SAVE_NOTE && SAVE_NOTE.kind !== 'saving') clearSaveNote();
     SCAN_DOC = null;
@@ -2349,6 +2389,7 @@ function bind() {
        the next render() wipes what the operator typed. Only the row
        being edited is repainted, so focus is not lost mid-word. */
     MOUNT.addEventListener('input', (e) => {
+        if (e.target.id === 'cb-cmo') { CMO = e.target.value; refreshDirty(); return; }
         const field = e.target.closest('input[data-f]');
         if (!field) return;
 
@@ -2728,6 +2769,7 @@ async function saveDraft() {
         }
 
         OPTS.prospectusId = data.id;
+        CMO_FOR = data.id;
         const newVersion = {
             id: data.id,
             academic_year: data.academic_year,
@@ -2747,6 +2789,8 @@ async function saveDraft() {
     }
 
     // ──────────────────────────────────────────────────────────────
+    await saveCmo();
+
     // STEP 2: Fetch ALL existing subjects for this prospectus
     // ──────────────────────────────────────────────────────────────
     const { data: existingSubjects } = await SB
@@ -3218,8 +3262,10 @@ async function commitRows() {
         }
 
         OPTS.prospectusId = data.id;
+        CMO_FOR = data.id;
         OPTS.versions = [...(OPTS.versions ?? []), data];
     }
+    await saveCmo();
 
     const { data, error } = await SB.from('subject')
         .insert(toSubjectRows()).select('id, code');

@@ -127,6 +127,16 @@ over, under lab, not lec. Determine each row's sub-column positions
 independently by their horizontal alignment with the lec/lab/total
 headers -- never by assuming a lone number defaults to lecture_units.
 
+IMPORTANT -- tables that print HOURS and UNITS separately:
+Some prospectuses head the columns "Hours" (Lec, Lab, Tot) and then a separate "Units" column, for example a row
+reading 2, 3, 5, 3: two lecture hours, three laboratory hours, five hours in all, and 3 UNITS. Here the hours are
+NOT units. lecture_units + laboratory_units must equal the number in the "Units" column: set "lecture_units" to
+the lecture hours (but never more than the units), and "laboratory_units" to the units minus lecture_units. So
+2/3/5 with 3 units gives 2 and 1; 1/3/4 with 2 units gives 1 and 1; 3/0/3 with 3 units gives 3 and 0; a row with
+only laboratory or internship hours gives 0 and its units. Never report hours, such as 320 internship hours, as
+units. This applies only when a separate Units column exists: a header "Units" with lec / lab / total under it
+already prints units.
+
 IMPORTANT -- footnote marks:
 Some prospectuses print a mark such as ** or *** in a subject's pre-requisite
 / remarks column, explained by a footnote near the bottom of the document, for
@@ -221,6 +231,12 @@ Some documents print MORE THAN ONE programme total, for example one per track ("
 "grand_total_units" and each other one in "other_grand_totals" with its printed "label" and its "total_units". When
 the document prints only one programme total, "other_grand_totals" is an empty array.
 
+IMPORTANT -- the CHED Memorandum Order ("cmo"):
+Prospectuses often print the order they follow, usually in small type in the header or footer, for example
+"Effective School Year 2024-2025 | Based on CMO No. 25 series of 2015". Put only the reference itself in "cmo",
+exactly as printed ("CMO No. 25 series of 2015"). If several are printed, join them with "; ". If the document
+prints none, "cmo" is null. Never supply a CMO number from what you know about the programme.
+
 Respond with ONLY valid JSON, no other text, in exactly this shape:
 
 {
@@ -228,6 +244,7 @@ Respond with ONLY valid JSON, no other text, in exactly this shape:
   "rejection_reason": "string explaining why, only if is_curriculum_document is false, otherwise null",
   "program_name": "string or null",
   "academic_year": "string or null, e.g. 2023-2024",
+  "cmo": "string or null, e.g. CMO No. 25 series of 2015",
   "footnotes": [
     { "marker": "string", "text": "string", "through_year": number or null }
   ],
