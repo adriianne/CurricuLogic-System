@@ -1,4 +1,4 @@
-    // staffprofile.js
+// staffprofile.js
 //
 // The richer Profile tab of every role's page (Administrator, Registrar, Dean, Faculty, Student, Super Admin). Each page already draws its own photo,
 // name and account details; this file adds, in the same way for all four:

@@ -88,6 +88,7 @@ const VIEWS = {
     dashboard: 'Dashboard',
     students:  'Students',
     student:   'Student detail',
+    schedules: 'Schedules',
     requests:  'Advising requests',
     prospectus: 'Prospectus',
     profile:   'Profile',
@@ -129,6 +130,7 @@ function showView(name, param) {
     }
     if (name === 'student' && param) openStudent(param);
     if (name === 'prospectus') loadProspectusPage();
+    if (name === 'schedules') loadSchedulesPage();
 
     if (name === 'requests') {
         const inDetail = !!param;
@@ -163,6 +165,21 @@ async function loadProspectusPage() {
     await window.ProspectusGrid.mountVersions(supabase, {
         select: sel, body, title: $('pros-title'),
         programId: PROGRAM_SCOPE === 'all' ? null : PROGRAM_SCOPE,
+    });
+}
+
+/* Every section of the current term, view only (shared/js/schedule/sectionviewer.js). Follows the header programme switch. */
+async function loadSchedulesPage() {
+    const body = $('schedules-body');
+    if (!body || !window.SectionViewer) return;
+    if (PREVIEW) { body.innerHTML = '<div class="empty"><h3>Preview mode</h3><p>The schedules are not loaded in preview.</p></div>'; return; }
+    if (!supabase || !FACULTY) return;
+    const term = await window.CurriculogicTerm?.load();
+    if (term) setText('schedules-term', window.CurriculogicTerm.formatLabel(term.term, term.year));
+    await window.SectionViewer.mount(body, {
+        client: supabase, term,
+        programIds: PROGRAM_SCOPE === 'all' ? coveredProgramIds() : [PROGRAM_SCOPE],
+        codeOf: (id) => window.CurriculogicPrograms?.codeOf(id, '') ?? '',
     });
 }
 
@@ -258,6 +275,7 @@ async function applyProgramScope() {
     loadRequestQueue();
     loadApprovedPlans();
     if (parseHash().name === 'prospectus') loadProspectusPage();   // any other visit rebuilds it for the new choice
+    if (parseHash().name === 'schedules') loadSchedulesPage();
 }
 function coveredProgramIds() {
     const main = FACULTY?.program_id;
@@ -1512,7 +1530,7 @@ function renderApprovedPlans() {
     const allOn = AP_PLANS.every(r => AP_PICK.has(Number(r.id)));
     box.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
         '<th class="pick-cell"><input type="checkbox" data-ap-pick-all aria-label="Select every approved plan"' + (allOn ? ' checked' : '') + '></th>' +
-        '<th>Student ID</th><th>Reference</th><th>Name</th><th>Term</th><th class="num">Subjects</th><th>Approved</th></tr></thead><tbody>' +
+        '<th>Student ID</th><th>Reference</th><th>Name</th><th>Term</th><th class="num">Subjects</th><th>Approved</th><th></th></tr></thead><tbody>' +
         AP_PLANS.map((r) => {
             const items = r.request_item ?? [];
             const okN = items.filter(i => i.status === 'approved').length;
@@ -1523,10 +1541,11 @@ function renderApprovedPlans() {
                 ' aria-label="Select the plan of ' + escapeHtml(name) + '"' + (AP_PICK.has(Number(r.id)) ? ' checked' : '') + '></td>' +
                 '<td class="mono">' + escapeHtml(r.student?.student_id ?? '') + '</td>' +
                 '<td class="mono">' + escapeHtml(ref) + '</td>' +
-                '<td><strong>' + escapeHtml(name) + '</strong></td>' +
+                '<td><strong><a href="#requests/' + encodeURIComponent(r.id) + '" title="View this plan">' + escapeHtml(name) + '</a></strong></td>' +
                 '<td>' + escapeHtml(term) + '</td>' +
                 '<td class="num">' + okN + ' of ' + items.length + '</td>' +
-                '<td class="dim">' + escapeHtml(new Date(r.created_at).toLocaleDateString()) + '</td></tr>';
+                '<td class="dim">' + escapeHtml(new Date(r.created_at).toLocaleDateString()) + '</td>' +
+                '<td><a class="btn-small" href="#requests/' + encodeURIComponent(r.id) + '">View</a></td></tr>';
         }).join('') + '</tbody></table></div>';
     updateApPickBar();
 }

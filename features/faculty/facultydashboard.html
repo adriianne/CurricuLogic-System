@@ -118,6 +118,9 @@
             <a href="#students" data-view="students">
                 <i class="fa-solid fa-users" aria-hidden="true"></i> Students
             </a>
+            <a href="#schedules" data-view="schedules">
+                <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Schedules
+            </a>
             <a href="#requests" data-view="requests">
                 <i class="fa-solid fa-inbox" aria-hidden="true"></i> Advising requests
                 <span class="nav-count" id="nav-requests" hidden aria-live="polite">0</span>
@@ -365,6 +368,15 @@
 
             </section>
 
+            <!-- ============ SCHEDULES (view only) ============ -->
+            <section class="view view-wide" id="view-schedules" hidden>
+                <div class="page-head">
+                    <h1 class="page-title">Schedules</h1>
+                    <p class="page-sub">Every section the Department published for <span id="schedules-term">this term</span>. View only.</p>
+                </div>
+                <div id="schedules-body"></div>
+            </section>
+
             <!-- ============ ADVISING REQUESTS ============ -->
             <section class="view view-wide" id="view-requests" hidden>
 
@@ -411,7 +423,7 @@
                         </div>
                         <div class="card-body">
                             <p class="review-hint">
-                                Plans you approved. Tick one or more, then press Print selected to print their
+                                Plans you approved. Press View to see a plan, view only. Tick one or more, then press Print selected to print their
                                 enrollment forms in one go.
                             </p>
                             <div class="pick-bar" id="ap-pick-bar" hidden>
@@ -624,6 +636,7 @@
 <script src="../../shared/js/enrolment/advisingslip.js"></script>
 <script src="../../shared/js/schedule/scheduleconflicts.js"></script>
 <script src="../../shared/js/schedule/sectionmeetings.js"></script>
+<script src="../../shared/js/schedule/sectionviewer.js"></script>
 <script src="../../shared/js/enrolment/systemcheck.js"></script>
 <script src="../../shared/js/enrolment/planoverview.js"></script>
 <script src="../../shared/js/enrolment/rejectreason.js"></script>
