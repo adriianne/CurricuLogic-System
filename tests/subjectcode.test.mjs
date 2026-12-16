@@ -76,8 +76,9 @@ describe('problem', () => {
     test('a code must be present and start with a letter', () => {
         assert.match(SC.problem(''), /required/);
         assert.match(SC.problem('   '), /required/);
-        assert.match(SC.problem('123123'), /starting with a letter/);
-        assert.match(SC.problem('-ENGL'), /starting with a letter/);
+        assert.match(SC.problem('123123'), /at least one letter/);
+        assert.equal(SC.problem('2DN 111'), null);
+        assert.match(SC.problem('-ENGL'), /starting with a letter or a number/);
     });
 
     test('markup, symbols and emoji are refused', () => {

@@ -32,7 +32,8 @@ const MAX = 20;
 const DASHES    = new RegExp('[\\u2010-\\u2015\\u2212]', 'g');
 const INVISIBLE = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2064\\ufeff]', 'g');
 
-const SHAPE = /^[A-Z][A-Z0-9 _-]*$/;
+// a letter or a number first ("2DN 111", db/162), and at least one letter somewhere
+const SHAPE = /^(?=.*[A-Z])[A-Z0-9][A-Z0-9 _-]*$/;
 
 function clean(raw) {
     return String(raw ?? '')
@@ -50,7 +51,7 @@ function problem(raw) {
     const code = clean(raw);
     if (!code)               return 'Code is required.';
     if (code.length > MAX)   return `Code must be at most ${MAX} characters.`;
-    if (!SHAPE.test(code))   return 'Use letters, digits, hyphens and spaces only, starting with a letter.';
+    if (!SHAPE.test(code))   return 'Use letters, digits, hyphens and spaces only, starting with a letter or a number, with at least one letter.';
     return null;
 }
 
@@ -61,7 +62,7 @@ function problem(raw) {
 function fromPrinted(raw) {
     const c = clean(raw);
     const stripped = c.replace(/[\s_-]+$/, '');
-    return /^[A-Z]/.test(stripped) ? stripped : c;      // never strip a code down to nothing
+    return /[A-Z]/.test(stripped) ? stripped : c;      // never strip a code down to nothing
 }
 
 return { MAX, clean, key, problem, fromPrinted };

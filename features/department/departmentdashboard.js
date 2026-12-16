@@ -1267,7 +1267,7 @@ $('toggle-add')?.addEventListener('click', () => {
    (CC-INTCOM11, IT-OOPROG21) and space-separated GenEd codes (ENGL 100,
    PE 101, LIT 11). Both must be accepted — a pattern requiring the
    hyphen rejects twenty of the fifty-eight subjects. */
-const SUBJECT_CODE_PATTERN = /^[A-Z]{2,6}[- ][A-Z0-9]{1,10}$/;
+const SUBJECT_CODE_PATTERN = /^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,6}[- ][A-Z0-9]{1,10}$/;   // "2DN 111" too (db/162)
 
 async function addSubject() {
     showMsg('curriculum-msg', '');
