@@ -91,6 +91,25 @@ const when = (iso) => {
    subjects: a code, a descriptive title, a grade (optional) and, if the Registrar already knows it, the code it counts for here. */
 
 const MAX_BULK = 80;
+
+/* The sample Excel file offered next to "Upload a transcript". The last column is left empty on purpose: the page then suggests the subject. */
+const SAMPLE_ROWS = [
+    ['Code', 'Descriptive Title', 'Grade', 'Counts For'],
+    ['IT 101', 'Introduction to Computing', '1.75', ''],
+    ['ENG 101', 'Communication Skills', '2.00', ''],
+    ['PE 1', 'Physical Fitness', 'P', ''],
+];
+
+function downloadSample() {
+    const X = (typeof XLSX !== 'undefined' ? XLSX : null) ?? globalThis.XLSX;
+    if (!X) return 'This page cannot make Excel files. Reload the page and try again.';
+    const sheet = X.utils.aoa_to_sheet(SAMPLE_ROWS);
+    sheet['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 8 }, { wch: 14 }];
+    const book = X.utils.book_new();
+    X.utils.book_append_sheet(book, sheet, 'Transcript');
+    X.writeFile(book, 'transcript-sample.xlsx');
+    return '';
+}
 const PASS_MAX = 3;   // the school's pass mark: 1.00 to 3.00
 
 /* One grade cell. 'pass' with a number (1.00 to 3.00), 'pass' with no number (blank, P, Passed, CRD), 'fail' (above 3.00 up to 5.00, F, INC, DRP, W),
@@ -468,6 +487,7 @@ function mount(opts) {
                 <label class="cr-field cr-grow"><span>Reason (5 to 300 characters)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
             <label class="cr-field"><span>File (.csv, .xlsx, .xls)</span><input type="file" accept=".csv,.xlsx,.xls" data-cr="b-file"></label>
+            <p class="cr-note"><button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button> Replace the example lines with the student's subjects.</p>
             ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> ${esc(B.fileName)}: ${esc(B.table ? B.table.length : 0)} line${B.table && B.table.length === 1 ? '' : 's'} read.</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
             <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>Check the file</button>
@@ -765,6 +785,7 @@ function mount(opts) {
             });
         }
         else if (k === 'old-toggle') { const left = S.old.some(o => !o.carried); S.oldOpen = !(S.oldOpen == null ? left : S.oldOpen); paint(); }
+        else if (k === 'bulk-template') { const no = downloadSample(); if (no) { S.bulk.error = no; paint(); } }
         else if (k === 'bulk-close') { S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' }; paint(); }
         else if (k === 'bulk-back') { S.bulk.stage = 'form'; S.bulk.rows = []; paint(); }
         else if (k === 'bulk-no') { S.bulk.stage = 'preview'; paint(); }
@@ -845,5 +866,5 @@ function mount(opts) {
     return { reload: load };
 }
 
-return { mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+return { mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
 }));

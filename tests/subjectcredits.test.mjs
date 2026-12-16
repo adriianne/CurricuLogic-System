@@ -29,3 +29,10 @@ test('the list can be narrowed to one kind of student', () => {
     assert.deepEqual(P.findStudents(students, '', 'transferee').map(s => s.id), ['b']);
     assert.deepEqual(P.findStudents(students, '', 'regular').map(s => s.id), ['a']);
 });
+
+test('the sample template reads back as three passing lines', async () => {
+    const C = (await import('../shared/js/records/credits.js')).default;
+    const lines = C.readCreditTable(C.SAMPLE_ROWS);
+    assert.deepEqual(lines.map((l) => [l.code, l.state]), [['IT 101', 'pass'], ['ENG 101', 'pass'], ['PE 1', 'pass']]);
+    assert.ok(lines.every((l) => l.ucCode === ''));
+});
