@@ -1822,7 +1822,7 @@ function renderSourceOptions() {
 function versionStatus(v) {
     if (v.is_active)   return '<span class="pill ok">Active</span>';
     if (v.retired_at)  return '<span class="pill waiting" title="Kept for returning students. Restore it to place students on it again.">Retired</span>';
-    if (v.published_at) return '<span class="pill info">Published</span>';
+    if (v.published_at) return '<span class="pill info">Active</span>';
     return '<span class="pill waiting">Draft</span>';
 }
 
@@ -2003,7 +2003,7 @@ function renderVersions() {
 
     sel.innerHTML = VERSIONS
         .map(v => `<option value="${v.id}">${v.academic_year}–${v.academic_year + 1}` +
-        `${v.is_active ? ' · Active' : v.retired_at ? ' · Retired' : v.published_at ? ' · Published' : ' · Draft'}` +
+        `${v.is_active ? ' · Active' : v.retired_at ? ' · Retired' : v.published_at ? ' · Active' : ' · Draft'}` +
         `${v.label ? ' · ' + escapeHtml(v.label) : ''}</option>`)
         .join('');
 
@@ -2217,7 +2217,7 @@ function confirmActivateVersion(version, current) {
 
         const notes = [];
         if (current) {
-            notes.push(`${current.academic_year}\u2013${current.academic_year + 1} moves to Published`);
+            notes.push(`${current.academic_year}\u2013${current.academic_year + 1} stays Active`);
         }
         if (current && Number(version.academic_year) < Number(current.academic_year)) {
             notes.push(`This is an OLDER curriculum than ${current.academic_year}\u2013${current.academic_year + 1}`);

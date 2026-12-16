@@ -18,8 +18,9 @@ describe('the curriculum year selector names a version the way the Prospectus ta
         const line = dept.split('\n').find(l => l.includes("' · Active'"));
         assert.ok(line, 'selector label line not found');
         assert.ok(line.indexOf("' · Active'") < line.indexOf("' · Retired'"));
-        assert.ok(line.indexOf("' · Retired'") < line.indexOf("' · Published'"));
-        assert.ok(line.indexOf("' · Published'") < line.indexOf("' · Draft'"));
+        // A published version that is not the default also reads Active (17 Dec 2026).
+        assert.ok(line.indexOf("' · Retired'") < line.indexOf("v.published_at ? ' · Active'"));
+        assert.ok(line.indexOf("v.published_at ? ' · Active'") < line.indexOf("' · Draft'"));
     });
     test('it reads the same two fields the table pill reads', () => {
         const pill = dept.slice(dept.indexOf('if (v.retired_at)'), dept.indexOf('if (v.retired_at)') + 400);
