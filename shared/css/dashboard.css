@@ -5262,11 +5262,42 @@ button.cr-x:hover { background: rgba(100, 116, 139, 0.16); }
 @media (max-width: 720px) { .stu-reveal { margin-left: 0; width: 100%; white-space: normal; text-align: left; } }
 
 /* Subject Credits page (shared/js/records/subjectcredits.js) */
-.sc-search { width: 100%; margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
-.sc-students { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
-.sc-students button { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.sc-students button.on { border-color: var(--accent, #4F46E5); background: rgba(79, 70, 229, 0.08); }
+.sc-split { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 22px; align-items: start; }
+.sc-side { border-right: 1px solid var(--line); padding-right: 18px; min-width: 0; }
+.sc-main { min-width: 0; }
+.sc-search { width: 100%; box-sizing: border-box; margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.sc-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sc-kinds button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.sc-kinds button span { opacity: 0.6; }
+.sc-kinds button.on { border-color: var(--indigo); background: rgba(79, 70, 229, 0.12); }
+.sc-students { list-style: none; margin: 0; padding: 0; max-height: 460px; overflow-y: auto; }
+.sc-students button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sc-students button:hover { background: rgba(79, 70, 229, 0.05); }
+.sc-students button.on { background: rgba(79, 70, 229, 0.11); box-shadow: inset 3px 0 0 var(--indigo); }
 .sc-students .pill { margin-left: auto; }
-.sc-acts { white-space: nowrap; }
-.sc-table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-.sc-table th, .sc-table td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sc-ini { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; background: rgba(79, 70, 229, 0.12); font-size: 0.75rem; font-weight: 700; }
+.sc-name { display: flex; flex-direction: column; min-width: 0; font-size: 0.9rem; }
+.sc-name .mono { font-size: 0.75rem; opacity: 0.65; }
+.sc-more { margin: 8px 0 0; font-size: 0.8rem; }
+.sc-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.sc-who h3 { margin: 0; font-size: 1.15rem; }
+.sc-empty { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 300px; padding: 20px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; opacity: 0.7; }
+.sc-empty i { font-size: 1.6rem; color: var(--indigo); }
+.sc-form { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 12px; align-items: end; }
+.sc-form .cr-field { margin: 0; min-width: 0; }
+.sc-form input, .sc-form select { width: 100%; min-width: 0; box-sizing: border-box; height: 38px; }
+.sc-buttons { display: flex; gap: 8px; }
+.sc-buttons button { height: 38px; white-space: nowrap; }
+.sc-scroll { overflow-x: auto; }
+.sc-table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+.sc-table th, .sc-table td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.sc-arrow { width: 24px; opacity: 0.45; }
+.sc-acts { white-space: nowrap; text-align: right !important; }
+.sc-sure { border-color: #b91c1c !important; color: #b91c1c !important; }
+.sc-none { margin: 16px 0 0; }
+@media (max-width: 900px) {
+    .sc-split, .sc-form { grid-template-columns: minmax(0, 1fr); }
+    .sc-side { border-right: 0; padding-right: 0; }
+    .sc-students { max-height: 280px; }
+    .sc-empty { min-height: 120px; }
+}

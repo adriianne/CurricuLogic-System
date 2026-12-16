@@ -18,3 +18,14 @@ test('the search takes a name or an ID', () => {
     assert.deepEqual(P.findStudents(students, '0002').map(s => s.id), ['b']);
     assert.deepEqual(P.findStudents(students, 'zzz'), []);
 });
+
+test('the page follows the programme dropdown', () => {
+    assert.deepEqual(P.scopePrograms([1, 2], 2), [2]);
+    assert.deepEqual(P.scopePrograms([1, 2], null), [1, 2]);
+    assert.deepEqual(P.scopePrograms([1, 2], 9), [1, 2]);   // never one the person does not cover
+});
+
+test('the list can be narrowed to one kind of student', () => {
+    assert.deepEqual(P.findStudents(students, '', 'transferee').map(s => s.id), ['b']);
+    assert.deepEqual(P.findStudents(students, '', 'regular').map(s => s.id), ['a']);
+});

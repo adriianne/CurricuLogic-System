@@ -406,6 +406,9 @@ function termWarning(year, term) {
 const badRows = () => filled().filter(r => r.errors.length);
 
 
+/* What a subject can be "taken alongside": the other subjects of its own year and semester. */
+const alongsideFor = (row) => row.year === null ? [] : ROWS.filter(r => r !== row && r.code.trim() && r.year === row.year && r.term === row.term);
+
 /* ---- prerequisite picker ---- */
 
 function chipsHtml(row) {
@@ -430,7 +433,10 @@ function openPicker(row, anchor) {
     closePicker();
 
     const opts = candidatesFor(row);
-    const chosen = new Set(row.prereqs.filter(p => p.uid).map(p => p.uid));
+    const chosen = new Set(row.prereqs.filter(p => p.uid && !p.co).map(p => p.uid));
+    const coChosen = new Set(row.prereqs.filter(p => p.co).map(p => p.uid));
+    // a link that is already there but is not in this semester is listed too, so it can be removed
+    const beside = [...alongsideFor(row), ...ROWS.filter(r => coChosen.has(r.uid) && !alongsideFor(row).includes(r))];
     const stands = new Set(row.prereqs.filter(p => p.standing).map(p => p.standing));
 
     // Group by year and term so a long list stays navigable.
@@ -469,6 +475,13 @@ function openPicker(row, anchor) {
                     <span class="cb-pick-code">${'*'.repeat(s.threshold)}</span>
                     <span class="cb-pick-title">${esc(s.label)}</span>
                 </label>`).join('')}
+            ${beside.length ? `<p class="cb-pick-group">Taken alongside (same semester)</p>
+            ${beside.map(o => `
+                <label class="cb-pick-row" data-co="${o.uid}">
+                    <input type="checkbox" ${coChosen.has(o.uid) ? 'checked' : ''}>
+                    <span class="cb-pick-code">${esc(o.code)}</span>
+                    <span class="cb-pick-title">${esc(o.title)}</span>
+                </label>`).join('')}` : ''}
             ${opts.length || stray.length ? list : '<p class="cb-pick-none">No earlier subjects yet.</p>'}
         </div>
         <div class="cb-pick-foot"><button class="cb-pick-done">Done</button></div>`;
@@ -482,9 +495,10 @@ function openPicker(row, anchor) {
        two standing levels exclude each other for the same reason. */
     function applyExclusivity() {
         const hasStanding = row.prereqs.some(p => p.standing);
-        const hasSubject  = row.prereqs.some(p => p.uid);
+        const hasSubject  = row.prereqs.some(p => p.uid && !p.co);
 
         el.querySelectorAll('.cb-pick-row').forEach(label => {
+            if (label.dataset.co !== undefined) return;   // taken alongside goes with anything
             const box = label.querySelector('input');
             const isStanding = label.dataset.standing !== undefined;
 
@@ -520,7 +534,13 @@ function openPicker(row, anchor) {
         const uid  = label.dataset.uid ? Number(label.dataset.uid) : null;
         const st   = label.dataset.standing ? Number(label.dataset.standing) : null;
 
-        if (uid !== null) {
+        const co = label.dataset.co ? Number(label.dataset.co) : null;
+
+        if (co !== null) {
+            row.prereqs = on
+                ? [...row.prereqs.filter(p => p.uid !== co), { uid: co, co: true }]
+                : row.prereqs.filter(p => p.uid !== co);
+        } else if (uid !== null) {
             row.prereqs = on
                 ? [...row.prereqs, { uid }]
                 : row.prereqs.filter(p => p.uid !== uid);
@@ -1010,7 +1030,7 @@ function actionsHtml() {
     return `<div class="cb-actions">
         <button id="cb-draft" ${!n ? 'disabled' : ''}>Save (unpublished)</button>
         <button class="btn-primary${settled ? ' is-saved' : ''}" id="cb-create" ${bad || !n ? 'disabled' : ''}>
-            ${settled ? 'Saved \u2713' : 'Create curriculum'}
+            ${settled ? 'Saved \u2713' : 'Create prospectus'}
         </button>
         <button id="cb-preview" ${!n ? 'disabled' : ''}>Preview</button>
         ${note || `<span class="cb-hint">${
@@ -1472,7 +1492,7 @@ function confirmCreate(check) {
             <div class="cb-cf-foot">
                 <button class="cb-cf-cancel">${blockers.length ? 'Close' : 'Go back'}</button>
                 ${blockers.length ? '' :
-                    '<button class="btn-primary cb-cf-go">Create curriculum</button>'}
+                    '<button class="btn-primary cb-cf-go">Create prospectus</button>'}
             </div>
         </div>`;
 
@@ -3080,7 +3100,7 @@ if (freshVersion) {
 
     const message = `${inserted.length} subject${inserted.length === 1 ? '' : 's'} saved with ${ruleRows.length} prerequisite${ruleRows.length === 1 ? '' : 's'}. `
         + (syncedExisting.count ? window.CurriculogicRuleSync.message(syncedExisting.count, syncedExisting.dropped) + ' ' : '')
-        + 'Not yet published \u2014 use Create Curriculum when ready.';
+        + 'Not yet published \u2014 use Create Prospectus when ready.';
     OPTS.onDone?.(message);
 }
 
@@ -3266,7 +3286,7 @@ async function createCheck() {
 
     const [taken, others, elsewhere] = await Promise.all([existingCodes(), otherVersions(), otherProgrammes()]);
 
-    if (btn) { btn.disabled = false; btn.textContent = 'Create curriculum'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Create prospectus'; }
 
     confirmCreate(preflight(taken, others, elsewhere));
 }
@@ -3312,7 +3332,7 @@ async function commitRows() {
 
         if (error) {
             console.error('prospectus insert failed:', error.message);
-            if (btn) { btn.disabled = false; btn.textContent = 'Create curriculum'; }
+            if (btn) { btn.disabled = false; btn.textContent = 'Create prospectus'; }
             return OPTS.onError?.(yearTaken(error) ?? 'Could not create the curriculum year. ' + error.message);
         }
 
@@ -3328,7 +3348,7 @@ async function commitRows() {
 
     if (error) {
         console.error('subject insert failed:', error.message);
-        if (btn) { btn.disabled = false; btn.textContent = 'Create curriculum'; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Create prospectus'; }
 
         // The pre-flight checks codes first, so this is either a race or a
         // constraint the check does not cover. Say which in plain terms.
@@ -3398,7 +3418,7 @@ async function commitRows() {
     // Saved subjects whose prerequisites were edited on screen are not inserted again, so their rules are rewritten here.
     const syncedExisting = await syncExistingRules(byCode);
     if (syncedExisting.error) {
-        if (btn) { btn.disabled = false; btn.textContent = 'Create curriculum'; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Create prospectus'; }
         return OPTS.onError?.(syncedExisting.error);
     }
 

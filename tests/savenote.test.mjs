@@ -44,7 +44,7 @@ describe('the Create button says when there is nothing to create', () => {
     const bar = between('function actionsHtml()', '/* Sits above the manual editing area.');
     test('"Saved ✓" only when every row is in the database, no prerequisite is edited and nothing is dirty', () => {
         assert.ok(bar.includes('const settled = n > 0 && !unsaved && !edited && !isDirty();'));
-        assert.ok(bar.includes("${settled ? 'Saved \\u2713' : 'Create curriculum'}"));
+        assert.ok(bar.includes("${settled ? 'Saved \\u2713' : 'Create prospectus'}"));
         assert.ok(bar.includes("${settled ? ' is-saved' : ''}"));
     });
     test('it stays pressable (a press explains), and is still disabled by issues or an empty table', () => {

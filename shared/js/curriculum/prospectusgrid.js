@@ -101,9 +101,13 @@ function buildFromOffline(offline) {
             // year, where a student could plausibly be behind. Confirmed with
             // Kin 2026-09-28 against the real prospectus (see learnings.md).
             // An elective-list course (no year) is not part of the normal sequence, so its mark is printed too.
-            if (subject.year_level == null || Number(subject.year_level) >= 3) {
+            // A 2nd-year rule that asks for MORE than "finished Year 1" is printed too: a 2-year programme's Internship and
+            // Capstone need the 1st semester of 2nd year, which the document writes as "finish 1st year to 2nd year" (**).
+            const pos = Number(p.threshold_value) || 0;
+            const beyondGate = Number(subject.year_level) === 2 && pos > 12;
+            if (subject.year_level == null || Number(subject.year_level) >= 3 || beyondGate) {
                 rules.get(p.subject_id).push(
-                    describeStanding(Number(p.threshold_value) || 0)
+                    beyondGate && pos === 21 && Number(subject.term) === 2 ? { mark: '**' } : describeStanding(pos)
                 );
             }
         } else {
@@ -486,6 +490,15 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         hasFree ? electivePanel('Free Elective Courses', slotNote(frSlots), frEl, rules) : '',
     ].join('');
 
+    // Only the remarks some subject actually carries.
+    const used = new Set([...rules.values()].flat().map(r => r.mark).filter(Boolean));
+    const legendRows = [
+        ...[['**', 'Must finish all 1st year to 2nd year courses'], ['***', 'Must finish all 1st year to 3rd year courses'],
+            ['****', 'Must finish all academic courses']].filter(([m]) => used.has(m)),
+        ...(hasIt ? [['●', 'Choose from the programme elective courses']] : []),
+        ...(hasFree ? [['●●', 'Choose from the free elective courses']] : []),
+    ].map(([m, t]) => `<div><span class="m">${m}</span><span class="t">${t}</span></div>`).join('');
+
     const canPrint = !!print && !!window.CurriculumPrint;
 
     MOUNT.innerHTML = `
@@ -503,15 +516,10 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
                 <div class="pg-panel-head"><h3>Summary of Courses</h3></div>
                 ${summary(subjects)}
             </div>
-            <div class="pg-panel">
+            ${legendRows ? `<div class="pg-panel">
                 <div class="pg-panel-head"><h3>Remarks</h3></div>
-                <div class="pg-legend">
-                    <div><span class="m">**</span><span class="t">Must finish all 1st year to 2nd year courses</span></div>
-                    <div><span class="m">***</span><span class="t">Must finish all 1st year to 3rd year courses</span></div>
-                    ${hasIt ? '<div><span class="m">●</span><span class="t">Choose from the programme elective courses</span></div>' : ''}
-                    ${hasFree ? '<div><span class="m">●●</span><span class="t">Choose from the free elective courses</span></div>' : ''}
-                </div>
-            </div>
+                <div class="pg-legend">${legendRows}</div>
+            </div>` : ''}
         </div>`;
 
     // Bound to the button itself, not the mount: the mount's own listener below is added on every render.

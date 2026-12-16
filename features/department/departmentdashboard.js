@@ -310,7 +310,7 @@ function showView(name, param) {
     if (name === 'students') openStudentList();
     if (name === 'student' && param) openStudent(param);
     if (name === 'reports') initReports();
-    if (name === 'credits' && !PREVIEW) window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'dept' });
+    if (name === 'credits' && !PREVIEW) window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'dept', programId: PROGRAM?.id });
     if (name === 'grades') initGrades();
 }
 
@@ -1572,27 +1572,33 @@ function describeRule(r) {
         : `Must have passed ${label}`;
 }
 
-/* The subject picker excludes the subject being edited and anything
-   scheduled at or after it — a prerequisite in a later term is always a
-   transcription error, so it should not be offerable. */
+/* The subject picker. "Must have passed" offers earlier semesters only (a prerequisite in a later term is always a
+   transcription error). "Taken alongside" offers this subject's own semester first, then the earlier ones. The search
+   box narrows the list by code or title. */
 function renderSubjectOptions() {
     const sel = $('r-subject');
     if (!sel || !CURRENT_SUBJECT) return;
 
     const pos = (s) => s.year_level * 10 + s.term;
-    const options = SUBJECTS
-        .filter(s => s.id !== CURRENT_SUBJECT.id && pos(s) < pos(CURRENT_SUBJECT))
-        .map(s => `<option value="${s.id}">${escapeHtml(s.code)} — ${escapeHtml(s.title)}</option>`);
+    const here = pos(CURRENT_SUBJECT);
+    const q = ($('r-search')?.value || '').trim().toLowerCase();
+    const found = SUBJECTS.filter(s => s.id !== CURRENT_SUBJECT.id && `${s.code} ${s.title}`.toLowerCase().includes(q));
+    const option = (s) => `<option value="${s.id}">${escapeHtml(s.code)} — ${escapeHtml(s.title)}</option>`;
+    const earlier = found.filter(s => pos(s) < here).map(option).join('');
+    const beside = $('r-type')?.value === 'co_requisite' && here ? found.filter(s => pos(s) === here).map(option).join('') : '';
 
-    sel.innerHTML = options.length
-        ? options.join('')
-        : '<option value="">No earlier subject available</option>';
+    sel.innerHTML = beside
+        ? `<optgroup label="Same semester">${beside}</optgroup>${earlier ? `<optgroup label="Earlier semesters">${earlier}</optgroup>` : ''}`
+        : earlier || `<option value="">${q ? 'No subject matches' : 'No earlier subject available'}</option>`;
 }
+
+$('r-search')?.addEventListener('input', renderSubjectOptions);
 
 $('r-type')?.addEventListener('change', () => {
     const standing = $('r-type').value === 'standing';
     $('field-subject').hidden   = standing;
     $('field-threshold').hidden = !standing;
+    renderSubjectOptions();
 });
 
 async function addRule() {
@@ -1825,7 +1831,8 @@ function versionStatus(v) {
      retired                                     -> 'restore'  (available for students again; never the default)
      published, not active                       -> 'retire'
      draft, newer than the active one (or none)  -> 'activate' (becomes the default)
-     draft, older than the active one            -> 'publish'  (students can be placed on it; never the default)
+     draft, older than the active one            -> 'publish'  (students can be placed on it without making it the default)
+   Every version that is not active or retired also offers Make active, whatever its year (db/164).
    Delete is separate (see canDelete). The database enforces the same rules; this only hides what would be refused. */
 function versionAction(v, versions) {
     if (v.is_active) return null;
@@ -1939,7 +1946,7 @@ function renderVersions() {
                                     title="Open this version in the Curriculum tab, with its subjects, to carry on editing.">
                                     Edit subjects
                                     </button>
-                                    ${act === 'activate' ? `<button class="btn-small" data-activate="${v.id}"
+                                    ${!v.retired_at ? `<button class="btn-small" data-activate="${v.id}"
                                     ${v.subject_count === 0 ? 'disabled title="Encode subjects first"' : ''}>
                                     Make active
                                     </button>` : ''}
@@ -2211,6 +2218,9 @@ function confirmActivateVersion(version, current) {
         const notes = [];
         if (current) {
             notes.push(`${current.academic_year}\u2013${current.academic_year + 1} moves to Published`);
+        }
+        if (current && Number(version.academic_year) < Number(current.academic_year)) {
+            notes.push(`This is an OLDER curriculum than ${current.academic_year}\u2013${current.academic_year + 1}`);
         }
         notes.push('Students already enrolled keep their current curriculum');
         notes.push('Takes effect immediately for new registrations');
@@ -2757,7 +2767,7 @@ async function initSchedule() {
         try { SYSTEM_TERM = await window.CurriculogicTerm?.load() ?? null; }
         catch (_) { SYSTEM_TERM = null; }
 
-        renderYearOptions();
+        await renderYearOptions();
         renderSectionLetterOptions();
         bindScheduleTableInputs();
         scheduleReady = true;
@@ -2801,25 +2811,38 @@ function renderScheduleBlocked() {
         '#curriculum', 'Encode the curriculum');
 }
 
-/* Only years that have a prospectus. A free-typed year is how a stray
-   keystroke files a term under 2092, where no query will ever find it. */
-function renderYearOptions() {
+/* School years, not curriculum years: a curriculum written in 2023 keeps running, and the schedule for 2026 is filed
+   under 2026. The list is the current school year, the next one, and past years that already have a schedule. A year is
+   never typed, so a stray keystroke cannot file a term under 2092. If the current term cannot be read, the curriculum
+   years are offered as before. */
+async function pastScheduleYears(before) {
+    if (PREVIEW || !PROGRAM?.id) return [];
+    const years = [];
+    while (years.length < 6) {   // the newest year below the last one found, one at a time
+        const { data, error } = await supabase.from('subject_offering')
+            .select('academic_year, subject:subject_id!inner(prospectus:prospectus_id!inner(program_id))')
+            .eq('subject.prospectus.program_id', PROGRAM.id)
+            .lt('academic_year', years.at(-1) ?? before)
+            .order('academic_year', { ascending: false }).limit(1);
+        if (error) console.warn('past schedule years load failed:', error.message);
+        if (error || !data?.length) break;
+        years.push(data[0].academic_year);
+    }
+    return years;
+}
+
+async function renderYearOptions() {
     const sel = $('sched-year');
     if (!sel) return;
 
-    // A curriculum written in 2023 keeps running: the schedule for AY 2026
-    // is filed under 2026, not under the year the prospectus was made. So
-    // the year the system is currently on is always offered too, even with
-    // no prospectus of that year; otherwise the current term could never
-    // be scheduled at all.
-    const yearSet = new Set(VERSIONS.map(v => v.academic_year));
-    if (SYSTEM_TERM?.year) yearSet.add(SYSTEM_TERM.year);
-    const years = [...yearSet].filter(Number.isInteger).sort((a, b) => b - a);
+    const current = SYSTEM_TERM?.year;
+    const years = (current
+        ? [current + 1, current, ...await pastScheduleYears(current)]
+        : [...new Set(VERSIONS.map(v => v.academic_year))].sort((a, b) => b - a)).filter(Number.isInteger);
 
     sel.innerHTML = ['<option value="">Select year</option>']
-        .concat(years.map(y => `<option value="${y}">${y}\u2013${y + 1}</option>`))
+        .concat(years.map(y => `<option value="${y}">${y}\u2013${y + 1}${y === current ? ' (current)' : ''}</option>`))
         .join('');
-
 }
 
 /* Populates the year-level dropdown from what exists in OFFERINGS. The
@@ -5077,7 +5100,7 @@ function initGrades() {
         // must choose a term deliberately, same reason a blank year
         // field is better than a wrong default.
         renderPeriodOptions();
-        renderSubjectOptions();
+        renderGradeSubjectOptions();
         loadSectionOptions();
         gradeState.ready = true;
     }
@@ -5283,7 +5306,7 @@ $('g-period')?.addEventListener('change', () => {
 
 /* ---- Subject picker and class list ---- */
 
-async function renderSubjectOptions() {
+async function renderGradeSubjectOptions() {
     const sel = $('g-subject');
     if (!sel) return;
 

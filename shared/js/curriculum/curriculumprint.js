@@ -226,9 +226,12 @@ function html(data, info = {}) {
     const itCat = b.catalogue.filter(s => s.elective_type !== 'FREE');
     const freeCat = b.catalogue.filter(s => s.elective_type === 'FREE');
 
+    // Only the remarks some subject actually carries.
+    const used = new Set((data.subjects ?? []).flatMap(s => preParts(s, rules)).filter(p => p.kind === 'mark').map(p => p.text));
     const legend = [
-        '<div><span class="mk">**</span> <i>must finish all 1st year to 2nd year courses</i></div>',
-        '<div><span class="mk">***</span> <i>must finish all 1st year to 3rd year courses</i></div>',
+        ...[['**', 'must finish all 1st year to 2nd year courses'], ['***', 'must finish all 1st year to 3rd year courses'],
+            ['****', 'must finish all academic courses']].filter(([m]) => used.has(m))
+            .map(([m, t]) => `<div><span class="mk">${m}</span> <i>${t}</i></div>`),
         b.hasItSlots ? '<div><span class="bl">●</span> <i>choose from the IT elective courses</i></div>' : '',
         b.hasFreeSlots ? '<div><span class="bl">●●</span> <i>choose from the free elective courses</i></div>' : '',
     ].filter(Boolean).join('');
@@ -322,7 +325,7 @@ ${BRAND_CSS}
 </div>
 ${years}
 <div class="cats">
-  <div>${left}<div class="legend">${legend}</div></div>
+  <div>${left}${legend ? `<div class="legend">${legend}</div>` : ''}</div>
   <div>${right}${summary}</div>
 </div>
 <div class="foot">Printed ${esc(printed)} from CurricuLogic. This copy shows the curriculum as encoded in the system.</div>

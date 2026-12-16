@@ -123,7 +123,7 @@ function showView(name, param) {
     if (name === 'students') { openStudentList(); loadProgramReport(); }
     if (name === 'student' && param) openStudent(param);
     if (name === 'prospectus') loadProspectus();
-    if (name === 'credits' && !PREVIEW) window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'registrar' });
+    if (name === 'credits') mountSubjectCredits();
     if (name === 'programs') initPrograms();
 
     if (name === 'advising') {
@@ -2070,13 +2070,14 @@ function planFacts(req) {
     };
 }
 
-/* The programme filter lives in the Students and Prospectus tabs only (not in the top bar): the box moves into the slot of
+/* The programme filter lives in the Students, Prospectus and Subject Credits tabs only (not in the top bar): the box moves into the slot of
    the tab that is open, and is hidden on every other tab. */
 function placeProgramFilter(view) {
     const box = document.getElementById('prog-filter');
     if (!box) return;
     const slot = view === 'students' ? document.getElementById('prog-slot-students')
-        : view === 'prospectus' ? document.getElementById('prog-slot-prospectus') : null;
+        : view === 'prospectus' ? document.getElementById('prog-slot-prospectus')
+        : view === 'credits' ? document.getElementById('prog-slot-credits') : null;
     if (slot) { slot.appendChild(box); box.hidden = false; } else box.hidden = true;
 }
 
@@ -2103,6 +2104,12 @@ async function applyProgramScope() {
     if (LIST.loaded) { LIST.page = 1; loadStudentList(); }
     if (parseHash().name === 'students') loadProgramReport();
     if (parseHash().name === 'prospectus') loadProspectus();   // any other visit rebuilds it for the new choice
+    if (parseHash().name === 'credits') mountSubjectCredits();
+}
+
+function mountSubjectCredits() {
+    if (PREVIEW) return;
+    window.SubjectCredits?.mount($('subject-credits-body'), { supabase, role: 'registrar', programId: PROGRAM_SCOPE === 'all' ? null : PROGRAM_SCOPE });
 }
 
 function filteredPlans() {

@@ -46,7 +46,7 @@
             <a href="#prospectus" data-view="prospectus">
                 <i class="fa-solid fa-layer-group" aria-hidden="true"></i> Prospectus
             </a>
-            <a href="#curriculum" data-view="curriculum">
+            <a href="#curriculum" data-view="curriculum" class="nav-sub">
                 <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Curriculum
             </a>
             <a href="#subject" data-view="subject" hidden>
@@ -470,6 +470,7 @@
                             </div>
                             <div class="field" id="field-subject">
                                 <label for="r-subject">Required subject</label>
+                                <input type="search" id="r-search" maxlength="80" placeholder="Search by code or title" aria-label="Search subjects" autocomplete="off">
                                 <select id="r-subject"></select>
                             </div>
                             <div class="field field-sm" id="field-threshold" hidden>
@@ -601,7 +602,7 @@
 
                         <div class="toolbar" style="margin-bottom: var(--s3);">
                             <div class="field field-sm">
-                                <label for="sched-year">Academic year</label>
+                                <label for="sched-year">School year (when classes are held)</label>
                                 <select id="sched-year"></select>
                             </div>
                             <div class="field field-sm">
@@ -628,6 +629,8 @@
                                 <select id="sched-section-letter"></select>
                             </div>
                         </div>
+
+                        <p class="hint">The school year is not the curriculum year. Students see the schedule of the current term.</p>
 
                         <div class="upload-stats" id="schedule-stats"></div>
 

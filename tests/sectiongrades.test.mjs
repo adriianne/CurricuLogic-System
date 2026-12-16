@@ -26,7 +26,7 @@ describe('choosing a section', () => {
     });
     test('they are loaded again when the term changes, and once when the page opens', () => {
         assert.match(js, /\$\('g-period'\)\?\.addEventListener\('change', \(\) => \{\s*\n\s*loadSectionOptions\(\);/);
-        assert.match(js, /renderSubjectOptions\(\);\s*\n\s*loadSectionOptions\(\);/);
+        assert.match(js, /renderGradeSubjectOptions\(\);\s*\n\s*loadSectionOptions\(\);/);
     });
     test('choosing one fills in the subject and locks it; clearing it unlocks it', () => {
         assert.match(js, /subSel\.value = o\.subject\.code;\s*\n\s*subSel\.disabled = true;/);
