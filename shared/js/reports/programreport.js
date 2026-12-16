@@ -54,6 +54,9 @@ async function readAll(make) {
     return all;
 }
 
+const RECORD_BATCH = 30;
+const AT_ONCE = 3;
+
 async function load(supabase, { programId = null } = {}) {
     const inProgram = (q) => (programId != null ? q.eq('program_id', programId) : q);
     const students = await readAll(() => inProgram(supabase.from('university_student')
@@ -75,18 +78,24 @@ async function load(supabase, { programId = null } = {}) {
         active: !!p.is_active,
     }));
 
-    // chunks keep the ".in" list short for a large programme
-    const chunk = (list, n = 200) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+    // Small batches of students: the database checks every record row against the reader, so one query for a few hundred students
+    // ran past its time limit (16 Dec 2026). RECORD_BATCH students is about one page of records; AT_ONCE batches run together.
+    const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
     const records = [];
     const requests = [];
-    for (const part of chunk(ids)) {
+    const readBatch = async (part) => {
         const recs = await readAll(() => supabase.from('academic_record')
             .select('student_id, subject_id, status, subject:subject_id (units, code, title)').in('student_id', part).order('id'));
-        for (const r of recs) records.push({ student_id: r.student_id, subject_id: r.subject_id, status: r.status, units: r.subject?.units, code: r.subject?.code, title: r.subject?.title });
         // Requests are optional: a role that may not read them still gets the rest of the report.
         const { data, error } = await supabase.from('request').select('student_id, status').in('student_id', part);
-        if (!error) requests.push(...(data ?? []));
-        else requests.unreadable = true;
+        return { recs, data, error };
+    };
+    for (const group of chunk(chunk(ids, RECORD_BATCH), AT_ONCE)) {
+        for (const { recs, data, error } of await Promise.all(group.map(readBatch))) {
+            for (const r of recs) records.push({ student_id: r.student_id, subject_id: r.subject_id, status: r.status, units: r.subject?.units, code: r.subject?.code, title: r.subject?.title });
+            if (!error) requests.push(...(data ?? []));
+            else requests.unreadable = true;
+        }
     }
     return { students, records, prospectuses, requests, requestsUnreadable: requests.unreadable === true };
 }

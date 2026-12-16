@@ -6486,7 +6486,30 @@ async function fetchStudentById(id) {
     return data ?? null;
 }
 
+/* ---- the tabs on a student's page ---- */
+const STU_PANELS = { grades: 'panel-grades', allow: 'panel-allow', credits: 'detail-credit-card' };
+function selectStudentTab(name) {
+    for (const [key, panelId] of Object.entries(STU_PANELS)) {
+        const on = key === name;
+        const panel = $(panelId); if (panel) panel.hidden = !on;
+        const btn = $('tab-' + key);
+        if (btn) { btn.setAttribute('aria-selected', on ? 'true' : 'false'); btn.tabIndex = on ? 0 : -1; }
+    }
+}
+$('detail-tabs')?.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-stu-tab]');
+    if (t) selectStudentTab(t.dataset.stuTab);
+});
+$('detail-tabs')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const tabs = [...document.querySelectorAll('#detail-tabs [data-stu-tab]')];
+    const i = tabs.indexOf(document.activeElement); if (i < 0) return;
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus(); selectStudentTab(next.dataset.stuTab);
+});
+
 async function openStudent(studentRowId) {
+    selectStudentTab('grades');
     const seq = ++DETAIL_SEQ;
     const s = STUDENTS.find(x => x.id === studentRowId) ?? await fetchStudentById(studentRowId);
     if (seq !== DETAIL_SEQ) return;

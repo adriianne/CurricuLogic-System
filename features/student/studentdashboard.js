@@ -2781,6 +2781,7 @@ function markScheduleClashes(candidates) {
         if (!note) return;
         const ok = okWith.get(id);
         note.hidden = !hit && !ok;
+        note.classList.toggle('is-allowed', !hit && !!ok);
         note.textContent = [hit ? `Overlaps with ${hit.join(', ')}` : '', ok ? `Overlaps with ${ok.join(', ')}: allowed by the Dean` : '']
             .filter(Boolean).join('. ');
     });

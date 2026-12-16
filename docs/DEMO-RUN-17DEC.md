@@ -8,7 +8,7 @@ Steps marked **(rehearse)** have not been run with these accounts yet.
 
 | Role | Account | Used for |
 |---|---|---|
-| Student A | 24001191 (Shaira) | ordinary plan, no request yet |
+| Student A | 24001192 (or another first-year with no request) | ordinary plan. 24001191 now has an approved plan from the 16 Dec test |
 | Student B | 24001197 (Patricia) | locked subject CC-APPSDEV22, for force unlock |
 | Student C | 24001190 (Kenneth) | already approved plan, for the phone |
 | Shiftee | 26000031 (Mika), no grades yet | crediting and shiftee |
@@ -37,7 +37,7 @@ The 26000031 to 26000034 accounts ask for a new password at first sign-in. Set i
 | 5 | Shiftee and returnee | Registrar | Student type and previous programme on 26000031; returnee tag on 26000033 |
 | 6 | Force unlock | Dean, then Student B | Unlock CC-APPSDEV22 with a reason; student sees "Unlocked by Dean" **(rehearse)** |
 | 7 | Over the unit limit | Student, then Dean | Send an overload request from Build your plan; Dean > Student requests > Overload requests; approve **(rehearse: confirm which student has enough open subjects)** |
-| 8 | Clash schedule (off-sem) | Dean, then Student A, then Adviser | Dean: student page > Schedule clash allowance, pick two overlapping sections, give a reason. Student: choose them, the note says allowed by the Dean. Adviser: approve; the printed form names the pair **(needs db/156 applied and pushed; rehearse)** |
+| 8 | Clash schedule (off-sem) | Dean, then Student A, then Adviser | Dean: student page > Schedule clash allowance, pick two overlapping sections, give a reason. Student: choose them, the note says allowed by the Dean. Adviser: approve; the printed form names the pair (passed on live 16 Dec with 24001191. That plan is now approved, so for the demo use another first-year, for example 24001192, and check the same two sections are offered to them) |
 | 9 | Backup and maintenance logs | Admin | Backup history; System logs > Backup and maintenance |
 | 10 | Onboarding | any new sign-in | First-visit tour and Getting started checklist |
 

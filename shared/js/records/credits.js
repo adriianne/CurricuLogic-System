@@ -649,7 +649,10 @@ function mount(opts) {
         if (S.loaded && typeof opts.onReady === 'function') opts.onReady({ student: S.student, credits: S.credits });
     }
 
-    const changed = () => { if (typeof onChange === 'function') onChange(); };
+    const changed = () => {
+        if (typeof onChange === 'function') onChange();
+        if (typeof opts.onReady === 'function') opts.onReady({ student: S.student, credits: S.credits });   // the tab's dot follows the change
+    };
 
     async function run(fn) {
         if (S.busy) return;
