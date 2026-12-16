@@ -37,7 +37,7 @@ The 26000031 to 26000034 accounts ask for a new password at first sign-in. Set i
 | 5 | Shiftee and returnee | Registrar | Student type and previous programme on 26000031; returnee tag on 26000033 |
 | 6 | Force unlock | Dean, then Student B | Unlock CC-APPSDEV22 with a reason; student sees "Unlocked by Dean" **(rehearse)** |
 | 7 | Over the unit limit | Student, then Dean | Send an overload request from Build your plan; Dean > Student requests > Overload requests; approve **(rehearse: confirm which student has enough open subjects)** |
-| 8 | Clash schedule (off-sem) | Dean, then Student A, then Adviser | Dean: student page > Schedule clash allowance, pick two overlapping sections, give a reason. Student: choose them, the note says allowed by the Dean. Adviser: approve; the printed form names the pair (passed on live 16 Dec with 24001191. That plan is now approved, so for the demo use another first-year, for example 24001192, and check the same two sections are offered to them) |
+| 8 | REMOVED (16 Dec) | - | The Dean clash allowance is not what the panel meant. Do not show it. Dean exceptions to show: unit overload; full section and late enrolment once built. |
 | 9 | Backup and maintenance logs | Admin | Backup history; System logs > Backup and maintenance |
 | 10 | Onboarding | any new sign-in | First-visit tour and Getting started checklist |
 

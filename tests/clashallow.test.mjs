@@ -63,7 +63,9 @@ test('a failed read allows nothing', async () => {
 });
 
 test('every page that needs it loads the module, and only the Department functions write', () => {
-    for (const who of ['department', 'faculty', 'registrar', 'student']) {
+    // 16 Dec 2026: the Dean can no longer allow a clash (not what the panel meant), so the Department page has no card for it.
+    assert.doesNotMatch(read('features/department/departmentdashboard.html'), /clashallow|detail-clash-body/);
+    for (const who of ['faculty', 'registrar', 'student']) {
         assert.match(read(`features/${who}/${who}dashboard.html`), /enrolment\/clashallow\.js/);
     }
     const sql = read('db/156_clash_override.sql');

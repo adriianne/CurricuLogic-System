@@ -1,4 +1,4 @@
-// staffprofile.js
+    // staffprofile.js
 //
 // The richer Profile tab of every role's page (Administrator, Registrar, Dean, Faculty, Student, Super Admin). Each page already draws its own photo,
 // name and account details; this file adds, in the same way for all four:
@@ -37,9 +37,9 @@ const ROLES = {
     admin:      { label: 'System Administrator', icon: 'fa-shield-halved' },
     student:    { label: 'Student',              icon: 'fa-user-graduate' },
     superadmin: { label: 'Super Admin',          icon: 'fa-user-shield' },
-    registrar:  { label: 'Registrar Staff',      icon: 'fa-stamp' },
+    registrar:  { label: 'Registrar',      icon: 'fa-stamp' },
     faculty:    { label: 'Faculty Adviser',      icon: 'fa-user-graduate' },
-    department: { label: 'Department Staff',     icon: 'fa-building-columns' },
+    department: { label: 'Department',     icon: 'fa-building-columns' },
 };
 
 /* Each task opens a tab of the same page (the hash is what that page's own menu uses). */
