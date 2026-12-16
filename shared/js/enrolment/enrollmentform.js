@@ -181,6 +181,7 @@ function page1(data, sheet) {
         </div>
         <div class="tot"><span>TOTAL UNITS</span><strong>${esc(unitText(sheet.totalUnits))}</strong></div>
       </div>
+      ${data.clashNote ? `<div class="clash-note"><b>Schedule clash allowed by the Dean:</b> ${esc(data.clashNote)}</div>` : ''}
       <div class="ack">
         <h3>ACKNOWLEDGEMENT</h3>
         <p>In consideration of my admission to the University of Cebu, I hereby promise to abide by and comply with the rules and regulations laid down by competent authorities in the university.</p>
@@ -325,6 +326,7 @@ const CSS = `
   .cap { display: flex; justify-content: space-between; font-size: 8px; padding: 1px 18px 0 14px; }
   .approve .tot { width: 23%; border-left: 1px solid #000; text-align: center; padding: 3px; font-size: 8px; }
   .tot strong { display: block; font-size: 15px; margin-top: 8px; }
+  .clash-note { border: 1px solid #000; border-top: 0; padding: 3px 6px; font-size: 9px; }
   .ack { border: 1px solid #000; margin-top: 12px; padding: 8px 10px 6px; }
   .ack h3 { text-align: center; margin: 0 0 3px; font-size: 10px; } .ack p { margin: 0 0 40px; font-size: 9.5px; }
   .cap2 { display: flex; justify-content: space-between; font-size: 8px; text-align: center; border-top: 0; }
@@ -454,6 +456,13 @@ async function loadApprovedForm(supabase, requestId, helpers = {}) {
         .eq('student_id', req.student.id).eq('origin_kind', 'school').is('revoked_at', null);
     if (credits?.length) lastSchool = [...new Set(credits.map(c => String(c.origin_name ?? '').trim()).filter(Boolean))].join(', ');
 
+    // Sections the Dean allowed to overlap (db/156) are named on the form, so the signer sees it was intended.
+    let clashNote = '';
+    const allowed = await (window.ClashAllow?.load(supabase, req.student.id, { term: req.requested_term, year: req.requested_year }) ?? []);
+    const onPlan = (subjectId, section) => okItems.find(i => i.subject_id === subjectId && i.offering?.section === section);
+    clashNote = (allowed ?? []).map(r => [onPlan(r.subject_a, r.section_a), onPlan(r.subject_b, r.section_b)])
+        .filter(([a, b]) => a && b).map(([a, b]) => `${a.subject?.code ?? ''} and ${b.subject?.code ?? ''}`).join('; ');
+
     const programs = window.CurriculogicPrograms;
     return {
         ok: true,
@@ -461,6 +470,7 @@ async function loadApprovedForm(supabase, requestId, helpers = {}) {
         data: {
             student: req.student,
             lastSchool,
+            clashNote,
             items,
             term: { number: req.requested_term, year: req.requested_year },
             ref: window.CurriculogicRequestRef?.format(req.id, req.created_at) ?? '',

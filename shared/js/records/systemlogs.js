@@ -339,6 +339,7 @@ const ACTION_GROUPS = [
     { value: 'BACKUPS', label: 'Backup and maintenance', prefixes: ['BACKUP', 'MAINTENANCE'] },
     { value: 'PRINT', label: 'Forms printed', prefixes: ['PRINT'] },
     { value: 'UNLOCK', label: 'Force unlocks', prefixes: ['GRANT_PREREQUISITE', 'REVOKE_PREREQUISITE'] },
+    { value: 'CLASH', label: 'Clash allowances', prefixes: ['GRANT_CLASH', 'REVOKE_CLASH'] },
     { value: 'CURRICULUM', label: 'Curriculum steps', prefixes: ['ACTIVATE', 'RETIRE', 'RESTORE', 'PUBLISH', 'COPY'] },
     { value: 'SWITCHED', label: 'Programmes and colleges made active or inactive', prefixes: ['DEACTIVATE', 'REACTIVATE'] },
 ];

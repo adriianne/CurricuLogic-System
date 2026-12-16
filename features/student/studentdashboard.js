@@ -33,6 +33,7 @@ const LOGIN_PAGE = '../auth/html/loginpage.html';
 
 /* Session state, populated at boot. */
 let AUTH_UID        = null;   // auth.users.id  == university_student.user_id
+let CLASH_ALLOWED   = [];     // section pairs the Dean allows to overlap this term (db/156)
 let STUDENT_ROW_ID  = null;   // university_student.id — the FK target
 let STUDENT  = null;
 let RECORDS  = [];
@@ -709,6 +710,7 @@ async function runAssessment(student) {
 
     // Subjects the Dean force-unlocked for this student this term (db/135).
     const unlocks = PREVIEW ? [] : await window.Unlocks?.load(supabase, STUDENT_ROW_ID, { term: CURRENT_TERM, year: CURRENT_YEAR }) ?? [];
+    CLASH_ALLOWED = PREVIEW ? [] : await window.ClashAllow?.load(supabase, STUDENT_ROW_ID, { term: CURRENT_TERM, year: CURRENT_YEAR }) ?? [];
 
     return CurricuLogicEngine.assess(
         { id: STUDENT_ROW_ID, year_level: student.year_level },
@@ -2744,6 +2746,7 @@ function markScheduleClashes(candidates) {
         .filter(p => p.section);
 
     const clashWith = new Map();   // subjectId -> [codes it overlaps]
+    const okWith = new Map();      // subjectId -> [codes it may overlap: allowed by the Dean, db/156]
     let pairs = 0;
 
     for (let i = 0; i < picked.length; i++) {
@@ -2751,6 +2754,15 @@ function markScheduleClashes(candidates) {
             const overlap = picked[i].section.meetings.some(a =>
                 picked[j].section.meetings.some(b => meetingsClash(a, b)));
             if (!overlap) continue;
+
+            if (window.ClashAllow?.allows(CLASH_ALLOWED, picked[i].entry.subject.id, picked[i].section.section,
+                picked[j].entry.subject.id, picked[j].section.section)) {
+                for (const [x, y] of [[picked[i], picked[j]], [picked[j], picked[i]]]) {
+                    const id = x.entry.subject.id;
+                    okWith.set(id, [...(okWith.get(id) ?? []), y.entry.subject.code]);
+                }
+                continue;
+            }
 
             pairs++;
             for (const [x, y] of [[picked[i], picked[j]], [picked[j], picked[i]]]) {
@@ -2767,8 +2779,10 @@ function markScheduleClashes(candidates) {
         const hit = clashWith.get(id);
         row.classList.toggle('has-clash', !!hit);
         if (!note) return;
-        note.hidden = !hit;
-        note.textContent = hit ? `Overlaps with ${hit.join(', ')}` : '';
+        const ok = okWith.get(id);
+        note.hidden = !hit && !ok;
+        note.textContent = [hit ? `Overlaps with ${hit.join(', ')}` : '', ok ? `Overlaps with ${ok.join(', ')}: allowed by the Dean` : '']
+            .filter(Boolean).join('. ');
     });
 
     return pairs;

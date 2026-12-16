@@ -1716,6 +1716,8 @@ async function loadRequestDetail(requestId) {
     const items = req.request_item ?? [];
     if (!PREVIEW) await window.CurriculogicSectionMeetings.attach(supabase, items, req.requested_year, req.requested_term);
     const unlocks = PREVIEW ? [] : await window.Unlocks?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
+    const clashRows = PREVIEW ? [] : await window.ClashAllow?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
+    window.ClashAllow?.mark(items, clashRows);
     const withdrawn = !!window.CurriculogicRequestStatus?.withdrawn(req);
     const undecided = items.filter(i =>
         i.status !== 'approved' && i.status !== 'rejected');
@@ -1925,7 +1927,7 @@ function renderRequestTable(items, { closed = false, unlocks = [] } = {}) {
         return `
             <tr data-item-id="${item.id}">
                 <td class="mono">${escapeHtml(item.subject?.code ?? '')}</td>
-                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''}</td>
+                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''} ${window.ClashAllow?.pill(item) ?? ''}</td>
                 <td class="num">${item.subject?.units != null
                     ? Number(item.subject.units).toFixed(1)
                     : '—'}</td>
@@ -1979,7 +1981,7 @@ async function planOverviewHtml(req, items) {
 }
 
 /* The plan's undecided subjects with what the warning checks need (reason, subject, section and time). */
-const WARNING_COLS = 'id, status, remarks, subject:subject_id (code, title, units), offering:offering_id (section, schedule_days, start_time, end_time)';
+const WARNING_COLS = 'id, subject_id, status, remarks, subject:subject_id (code, title, units), offering:offering_id (section, schedule_days, start_time, end_time)';
 
 /* Why this subject cannot be approved right now, or null when it can. */
 async function approvalBlockedReason(requestId, itemId) {
@@ -1987,6 +1989,7 @@ async function approvalBlockedReason(requestId, itemId) {
     if (!SC) return null;
     const { data, error } = await supabase.from('request_item').select(WARNING_COLS).eq('request_id', requestId);
     if (error || !data) return 'Could not check this subject. Please try again.';
+    await window.ClashAllow?.apply(supabase, requestId, data);
     const b = SC.blocked(data, window.ScheduleConflicts?.meetingsClash);
     if (b.flagged.has(itemId)) return 'This subject was flagged by the system, so it cannot be approved. It can only be rejected.';
     if (b.clashing.has(itemId)) {
@@ -2003,6 +2006,7 @@ async function warnedNoteForItem(itemId) {
     const { data: it } = await supabase.from('request_item').select('request_id').eq('id', itemId).maybeSingle();
     if (!it) return '';
     const { data } = await supabase.from('request_item').select(WARNING_COLS).eq('request_id', it.request_id);
+    await window.ClashAllow?.apply(supabase, it.request_id, data);
     return data ? SC.itemNote(data, itemId, window.ScheduleConflicts?.meetingsClash) : '';
 }
 
@@ -2089,6 +2093,7 @@ async function rejectWarnedSubjects(requestId) {
     const { data, error } = await supabase.from('request_item').select(WARNING_COLS)
         .eq('request_id', requestId).not('status', 'in', '(approved,rejected)');
     if (error || !data?.length) return showMsg(box, 'Nothing left to reject on that request.');
+    await window.ClashAllow?.apply(supabase, requestId, data);
 
     const SC = window.CurriculogicSystemCheck;
     const b = SC.blocked(data, window.ScheduleConflicts?.meetingsClash);
@@ -2125,6 +2130,7 @@ async function reviewRequestBulk(requestId, decision) {
     if (error || !found?.length) {
         return showMsg('req-detail-msg', 'Nothing to review on that request.');
     }
+    await window.ClashAllow?.apply(supabase, requestId, found);
 
     let note = null;
     if (decision === 'rejected') {

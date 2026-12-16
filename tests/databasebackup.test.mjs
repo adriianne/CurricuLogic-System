@@ -90,7 +90,7 @@ describe('verify', () => {
         const v = await B.verify(made.text);
         assert.equal(v.ok, true, JSON.stringify(v.problems));
         assert.equal(v.info.rows, 1205);
-        assert.equal(v.info.tables, 36);
+        assert.equal(v.info.tables, 37);
     });
     test('a backup made before a newer table existed is still complete, with a note', async () => {
         const f = JSON.parse((await B.create(fakeClient(sample()))).text);
@@ -178,7 +178,7 @@ describe('restore SQL', () => {
         assert.match(B.sequenceSql('subject'), /pg_get_serial_sequence\('public\.subject', 'id'\).*max\(id\)/s);
         assert.match(B.sequenceSql('account_stop_log'), /'seq'.*max\(seq\)/s);
         for (const t of Object.keys(B.SEQUENCES)) assert.ok(B.TABLES.includes(t), t);
-        assert.equal(Object.keys(B.SEQUENCES).length, 22);
+        assert.equal(Object.keys(B.SEQUENCES).length, 23);
     });
     test('backupSql: numbered in restore order, empty tables skipped, triggers switched off first', () => {
         const out = B.backupSql({ tables: { program: [{ id: 1 }], subject: [{ id: 1 }], university_student: [{ id: 'a' }], request: [] } });
@@ -248,7 +248,8 @@ describe('the Admin page and the migration', () => {
         const m = /_backup_table_list\(\)[\s\S]*?select array\[([\s\S]*?)\]::text\[\]/.exec(read('db/137_registrar_programs.sql'));
         const fromSql = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
         const at = fromSql.indexOf('prerequisite_override');
-        fromSql.splice(at + 1, 0, 'student_wish', 'overload_request');      // db/146, then db/147 (after student_wish)
+        fromSql.splice(at + 1, 0, 'clash_override', 'student_wish', 'overload_request');      // db/156, db/146, then db/147 (after student_wish)
+        assert.ok(read('db/156_clash_override.sql').includes("''prerequisite_override'', ''clash_override'',"));
         assert.deepEqual(fromSql, B.TABLES);
         const m146 = read('db/146_student_wishlist.sql');
         assert.ok(m146.includes("''prerequisite_override'', ''student_wish'', ''grade_file''"));
@@ -292,8 +293,8 @@ describe('what is inside a file (summarize and preview)', () => {
 
     test('every table is in exactly one area, and every table has a plain name', () => {
         const all = B.AREAS.flatMap((a) => a.tables);
-        assert.equal(all.length, 36);
-        assert.equal(new Set(all).size, 36);
+        assert.equal(all.length, 37);
+        assert.equal(new Set(all).size, 37);
         for (const t of B.TABLES) {
             assert.ok(all.includes(t), t);
             assert.ok(B.TABLE_LABELS[t], t);
@@ -301,9 +302,9 @@ describe('what is inside a file (summarize and preview)', () => {
         }
         assert.equal(B.AREAS.length, 6);
     });
-    test('the summary lists all 36 tables, in area order, with their row counts', () => {
+    test('the summary lists all 37 tables, in area order, with their row counts', () => {
         const s = B.summarize(file(), { bytes: 4096 });
-        assert.equal(s.tables.length, 36);
+        assert.equal(s.tables.length, 37);
         assert.equal(s.tables.find((t) => t.name === 'university_student').rows, 2);
         assert.equal(s.tables.find((t) => t.name === 'university_student').label, 'Students');
         assert.equal(s.tables.find((t) => t.name === 'subject_offering').rows, 0);            // a table the file does not hold is empty, not missing
@@ -342,7 +343,7 @@ describe('what is inside a file (summarize and preview)', () => {
             const s = B.summarize(f);
             assert.equal(s.totalRows, 0);
             assert.deepEqual(s.facts, []);
-            assert.equal(s.tables.length, 36);
+            assert.equal(s.tables.length, 37);
         }
     });
 

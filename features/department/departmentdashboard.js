@@ -6499,6 +6499,7 @@ async function openStudent(studentRowId) {
         $('detail-progress-body').innerHTML = '';
         $('detail-status').innerHTML = '';
         $('detail-unlock-body').innerHTML = '';
+        if ($('detail-clash-body')) $('detail-clash-body').innerHTML = '';
         $('detail-record-body').innerHTML = `
             <div class="empty">
                 <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -6513,6 +6514,7 @@ async function openStudent(studentRowId) {
     loadStudentPlan(s, seq);
     loadStudentRecord(s, seq).then(list => renderStudentProgress(s, list, seq));
     loadStudentUnlocks(s, seq);
+    loadStudentClashes(s, seq);
     mountCreditList(s);
 }
 
@@ -6530,6 +6532,45 @@ function mountCreditList(s) {
 }
 
 /* Force unlock (db/135): the locked subjects of this student, as the engine sees them this term. */
+/* ---- clash override (db/156): the sections posted this term of the subjects this student has not passed ---- */
+async function loadStudentClashes(s, seq) {
+    const el = $('detail-clash-body');
+    if (!el || !window.ClashAllow) return;
+    if (PREVIEW || !supabase) { el.innerHTML = '<p class="dim">Preview only.</p>'; return; }
+    el.innerHTML = '<p class="dim">Loading</p>';
+    const term = await window.CurriculogicTerm?.load();
+    let pid = s.prospectus_id;
+    if (pid == null) {
+        const { data } = await supabase.from('prospectus').select('id, program_id').eq('is_active', true);
+        pid = window.CurriculogicPrograms.fallbackProspectus(s.program_id, data ?? [])?.id ?? null;
+    }
+    if (seq !== DETAIL_SEQ) return;
+    if (pid == null || !term) { el.innerHTML = '<p class="dim">No curriculum or current term for this student yet.</p>'; return; }
+
+    const [subs, recs] = await Promise.all([
+        supabase.from('subject').select('id, code').eq('prospectus_id', pid),
+        supabase.from('academic_record').select('subject_id, status').eq('student_id', s.id),
+    ]);
+    const done = new Set((recs.data ?? []).filter(r => r.status === 'PASSED').map(r => r.subject_id));
+    const codes = new Map((subs.data ?? []).filter(x => !done.has(x.id)).map(x => [x.id, x.code]));
+    const off = await supabase.from('subject_offering')
+        .select('subject_id, section, meeting_type, schedule_days, start_time, end_time')
+        .in('subject_id', [...codes.keys()]).eq('academic_year', term.year).eq('term', term.term);
+    if (seq !== DETAIL_SEQ) return;
+    if (subs.error || recs.error || off.error) { el.innerHTML = '<p class="dim">Could not load the sections.</p>'; return; }
+
+    const sections = new Map();
+    for (const m of off.data ?? []) {
+        const key = m.subject_id + '|' + m.section;
+        if (!sections.has(key)) sections.set(key, { key, subjectId: m.subject_id, code: codes.get(m.subject_id), section: m.section, meetings: [] });
+        sections.get(key).meetings.push(m);
+    }
+    window.ClashAllow.mount(el, {
+        client: supabase, studentRowId: s.id, term, sc: window.ScheduleConflicts, isCurrent: () => seq === DETAIL_SEQ,
+        sections: [...sections.values()].sort((a, b) => a.code.localeCompare(b.code) || a.section.localeCompare(b.section)),
+    });
+}
+
 async function loadStudentUnlocks(s, seq) {
     const el = $('detail-unlock-body');
     if (!el || !window.Unlocks) return;

@@ -114,3 +114,13 @@ $$ select exists (select 1 from system_administrator where user_id = auth.uid() 
 insert into public.university_student (user_id, student_id, first_name, last_name, program_id, is_approved, prospectus_id, year_level) values
     ('00000000-0000-0000-0000-0000000000c3', '24000003', 'Fresh', 'Account', 1, true, 1, 2),
     ('00000000-0000-0000-0000-0000000000c4', '24000004', 'Fresh', 'Second', 1, true, 1, 2);
+
+-- ---- added for db/156 (clash override) ----
+create table public.subject_offering (id integer generated always as identity primary key, subject_id integer not null references public.subject(id),
+    academic_year integer not null, term integer not null, section text not null, schedule_days text, start_time time, end_time time, is_open boolean default true);
+create table public.request_item (id integer generated always as identity primary key, request_id integer not null references public.request(id),
+    subject_id integer not null, offering_id integer references public.subject_offering(id), status text);
+create function public.is_adviser_of_student(p_student_id uuid) returns boolean language sql stable security definer set search_path to 'public' as
+$$ select exists (select 1 from advisee_assignment a join faculty_staff f on f.id = a.faculty_id where f.user_id = auth.uid() and a.student_id = p_student_id and a.is_active) $$;
+insert into public.subject_offering (subject_id, academic_year, term, section, schedule_days, start_time, end_time) values
+    (1, 2026, 1, 'A', 'MW', '09:00', '10:30'), (2, 2026, 1, 'B', 'MW', '09:30', '11:00');

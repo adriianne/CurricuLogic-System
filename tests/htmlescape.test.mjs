@@ -51,6 +51,8 @@ const ESCAPED_RE   = /\b(?:esc|escapeHtml)\s*\(/;
    what it starts with, after its spaces are collapsed. */
 const CONSTANT = 'a fixed label written in the code, never typed or uploaded';
 const SAFE = [
+    ['features/faculty/facultydashboard.js', 'window.ClashAllow?.pill(item)', 'ClashAllow.pill() builds the label and escapes the reason (tests/clashallow.test.mjs)'],
+    ['features/registrar/registrardashboard.js', 'window.ClashAllow?.pill(item)', 'ClashAllow.pill() builds the label and escapes the reason (tests/clashallow.test.mjs)'],
     ['features/admin/admindashboard.js',          'st.department',           'a count of accounts, a number'],
     ['features/admin/admindashboard.js',          'hText(b.',                'hText() in the two backup history tables escapes its value'],
     ['features/admin/admindashboard.js',          'rolePills',               'pills built only from counts (numbers) and fixed words'],

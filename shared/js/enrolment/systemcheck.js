@@ -48,6 +48,7 @@ function clashPairs(undecided, meetingsClash) {
     const timed = undecided.filter(i => hasTime(i.offering));
     for (let a = 0; a < timed.length; a++) {
         for (let b = a + 1; b < timed.length; b++) {
+            if (timed[a].clashOk?.includes(timed[b].id)) continue;   // the Dean allowed this pair (db/156, clashallow.js)
             if (meetingsClash(timed[a].offering, timed[b].offering)) pairs.push([timed[a], timed[b]]);
         }
     }
@@ -87,6 +88,7 @@ function findings(items, meetingsClash) {
         needing: attention.size,
         flagged,
         clashes,
+        allowed: undecided.flatMap(a => undecided.filter(b => a.id < b.id && a.clashOk?.includes(b.id)).map(b => codeOf(a) + ' with ' + codeOf(b))),
         checkedSchedule: undecided.filter(i => hasTime(i.offering)).length === undecided.length,
     };
 }
@@ -115,7 +117,8 @@ function passedHtml(r) {
         'Every subject is in the student\'s curriculum and open this term',
         'None of the subjects is already passed or in progress',
     ];
-    if (r.checkedSchedule) lines.push('No schedule clashes between the sections');
+    if (r.allowed?.length) lines.push('Schedule clash allowed by the Dean: ' + r.allowed.map(esc).join(', '));
+    else if (r.checkedSchedule) lines.push('No schedule clashes between the sections');
     return '<div class="sys-check" role="note">' +
         '<div class="sys-check-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> System check: all passed</div>' +
         '<p>This plan was built from the student\'s curriculum and checked by CurricuLogic, so you do not need to re-check these:</p>' +

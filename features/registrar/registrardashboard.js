@@ -2462,6 +2462,8 @@ async function loadAdvisingDetail(requestId) {
 
     // Read-only: the adviser's per-subject decisions are shown as they were made.
     const unlocks = await window.Unlocks?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
+    const clashRows = await window.ClashAllow?.load(supabase, req.student?.id, { term: req.requested_term, year: req.requested_year }) ?? [];
+    window.ClashAllow?.mark(items, clashRows);
     bodyEl.innerHTML = renderAdvisingTable(items, unlocks);
 }
 
@@ -2490,7 +2492,7 @@ function renderAdvisingTable(items, unlocks = []) {
         return `
             <tr data-item-id="${item.id}">
                 <td class="mono">${escapeHtml(item.subject?.code ?? '')}</td>
-                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''}</td>
+                <td>${escapeHtml(item.subject?.title ?? '')} ${window.Unlocks?.pill(unlocks, item.subject_id) ?? ''} ${window.ClashAllow?.pill(item) ?? ''}</td>
                 <td class="num">${item.subject?.units != null
                     ? Number(item.subject.units).toFixed(1)
                     : '—'}</td>
