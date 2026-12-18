@@ -143,6 +143,7 @@ function html(sheet, info = {}) {
   th, td { border: 1px solid #333; padding: 6px 8px; vertical-align: top; text-align: left; }
   th { background: var(--tint); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
   td.n { text-align: center; white-space: nowrap; }
+  th { white-space: nowrap; }
   td.edp { font-weight: 700; white-space: nowrap; }
   .title, .when { color: #444; font-size: 12px; }
   .none { color: #777; font-style: italic; }

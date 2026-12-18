@@ -100,7 +100,7 @@ async function load(supabase, { programId = null } = {}) {
     return { students, records, prospectuses, requests, requestsUnreadable: requests.unreadable === true };
 }
 
-function build(raw, { programName = '', near = NEAR, generatedAt = new Date() } = {}) {
+function build(raw, { programName = '', termText = '', near = NEAR, generatedAt = new Date() } = {}) {
     const students = raw?.students ?? [];
     const pros = new Map((raw?.prospectuses ?? []).map((p) => [p.id, p]));
     const active = (raw?.prospectuses ?? []).find((p) => p.active) ?? null;
@@ -151,6 +151,7 @@ function build(raw, { programName = '', near = NEAR, generatedAt = new Date() } 
     }
 
     return {
+        termText,
         generatedAt,
         programName,
         near,
@@ -202,7 +203,7 @@ function html(r) {
 <html lang="en"><head><meta charset="utf-8"><title>Programme report${r.programName ? ' - ' + esc(r.programName) : ''}</title>
 <style>${CSS}</style></head><body>
   <h1>Programme Report</h1>
-  <p class="sub">${esc(r.programName || 'All programmes')} · ${r.total} student${r.total === 1 ? '' : 's'}</p>
+  <p class="sub">${esc(r.programName || 'All programmes')} · ${r.total} student${r.total === 1 ? '' : 's'}${r.termText ? ' · As of ' + esc(r.termText) : ''}</p>
   <div class="grid">
     <div class="stat"><b>${r.total}</b><span>Students</span></div>
     <div class="stat"><b>${r.averagePercent === null ? '—' : r.averagePercent + '%'}</b><span>Average progress</span></div>
@@ -222,7 +223,7 @@ function html(r) {
 
 function rows(r) {
     const out = [
-        ['Programme Report'], ['Programme', r.programName], ['Students', r.total], ['Average progress (%)', r.averagePercent ?? ''],
+        ['Programme Report'], ['Programme', r.programName], ['School year and term', r.termText ?? ''], ['Students', r.total], ['Average progress (%)', r.averagePercent ?? ''],
         ['Average units earned', r.averageUnits ?? ''], [`Within ${r.near} units of graduating`, r.nearGraduation],
         ['No grades on file yet', r.noGrades], ['Generated', stamp(r.generatedAt)], [],
         ['Students by year level'], ['Year level', 'Students'], ...r.years.map((y) => [y.label, y.count]), [],

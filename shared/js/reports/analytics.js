@@ -57,7 +57,7 @@ async function loadTotals(supabase, { year, term, programId } = {}) {
     return error ? null : (data ?? []);
 }
 
-function build(raw, demandRows = [], { programName = '', generatedAt = new Date(), topN = TOP, totals = null } = {}) {
+function build(raw, demandRows = [], { programName = '', termText = '', generatedAt = new Date(), topN = TOP, totals = null } = {}) {
     const students = raw?.students ?? [];
     const ids = new Set(students.map((s) => s.id));
 
@@ -134,7 +134,7 @@ function build(raw, demandRows = [], { programName = '', generatedAt = new Date(
     const sections = [...bySection.values()].sort((a, b) => b.students - a.students || a.section.localeCompare(b.section));
 
     return {
-        generatedAt, programName, topN, students: students.length,
+        generatedAt, programName, termText, topN, students: students.length,
         hardest: { total: subjects.length, top: subjects.slice(0, topN) },
         units, funnel,
         demand: { readable: demandReadable, sections: sections.slice(0, topN), totalSections: sections.length, overall, any: sections.length > 0 },
@@ -210,7 +210,7 @@ function html(a) {
     const t = sheet(a);
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Academic analytics${a.programName ? ' - ' + esc(a.programName) : ''}</title><style>${CSS}</style></head><body>
-  <h1>Academic Analytics</h1><p class="sub">${esc(a.programName || 'All programmes')} · ${a.students} students</p>
+  <h1>Academic Analytics</h1><p class="sub">${esc(a.programName || 'All programmes')} · ${a.students} student${a.students === 1 ? '' : 's'}${a.termText ? ' · As of ' + esc(a.termText) : ''}</p>
   <h2>Hardest subjects</h2>${a.hardest.top.length ? ptable(['Subject', 'Passed', 'Failed', 'Fail rate'], t.hardest) : '<p>No subject has a failed grade on file.</p>'}
   <h2>Units earned</h2>${ptable(['Units earned', 'Students'], t.units)}
   <h2>Request funnel</h2>${a.funnel.unreadable ? '<p>Requests could not be read with this account.</p>' : ptable(['Step', 'Requests'], t.funnel)}
@@ -222,7 +222,7 @@ function html(a) {
 function rows(a) {
     const t = sheet(a);
     return [
-        ['Academic Analytics'], ['Programme', a.programName], ['Students', a.students], ['Generated', stamp(a.generatedAt)], [],
+        ['Academic Analytics'], ['Programme', a.programName], ['School year and term', a.termText ?? ''], ['Students', a.students], ['Generated', stamp(a.generatedAt)], [],
         ['Hardest subjects'], ['Subject', 'Passed', 'Failed', 'Fail rate'], ...t.hardest, [],
         ['Units earned'], ['Units earned', 'Students'], ...t.units, [],
         ['Request funnel'], ...(a.funnel.unreadable ? [['Not readable with this account', '']] : [['Step', 'Requests'], ...t.funnel]), [],

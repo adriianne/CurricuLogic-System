@@ -345,14 +345,15 @@ async function initReports() {
             return;
         }
         const raw = await window.ProgramReport.load(supabase, { programId: programScoped() && PROGRAM ? PROGRAM.id : null });
-        PROGRAM_REPORT = window.ProgramReport.build(raw, { programName: name });
-        body.innerHTML = window.ProgramReport.screen(PROGRAM_REPORT);
-        // The analytics reuse the same data, plus the current term's section demand.
+        // The current term: printed on both reports, and the analytics reuse the same data plus its section demand.
         let term = null;
         try { term = await window.CurriculogicTerm?.load() ?? null; } catch (_) { term = null; }
+        const termText = term ? window.CurriculogicTerm.formatLabel(term.term, term.year) : '';
+        PROGRAM_REPORT = window.ProgramReport.build(raw, { programName: name, termText });
+        body.innerHTML = window.ProgramReport.screen(PROGRAM_REPORT);
         const demand = await window.Analytics.loadDemand(supabase, { year: term?.year, term: term?.term, programId: PROGRAM?.id });
         const totals = await window.Analytics.loadTotals(supabase, { year: term?.year, term: term?.term, programId: PROGRAM?.id });
-        ANALYTICS = window.Analytics.build(raw, demand, { programName: name, totals });
+        ANALYTICS = window.Analytics.build(raw, demand, { programName: name, termText, totals });
         if (abody) abody.innerHTML = window.Analytics.screen(ANALYTICS);
     } catch (err) {
         console.warn('programme report failed:', err.message);
@@ -1832,14 +1833,18 @@ function versionStatus(v) {
      published, not active                       -> 'retire'
      draft, newer than the active one (or none)  -> 'activate' (becomes the default)
      draft, older than the active one            -> 'publish'  (students can be placed on it without making it the default)
-   Every version that is not active or retired also offers Make active, whatever its year (db/164).
+   Make active is offered only on a version that is not retired and not older than the active one (db/169).
    Delete is separate (see canDelete). The database enforces the same rules; this only hides what would be refused. */
 function versionAction(v, versions) {
     if (v.is_active) return null;
     if (v.retired_at) return 'restore';
     if (v.published_at) return 'retire';
+    return olderThanActive(v, versions) ? 'publish' : 'activate';
+}
+
+function olderThanActive(v, versions) {
     const active = (versions ?? []).find(x => x.is_active && (v.program_id == null || x.program_id == null || x.program_id === v.program_id));
-    return active && Number(v.academic_year) < Number(active.academic_year) ? 'publish' : 'activate';
+    return !!active && Number(v.academic_year) < Number(active.academic_year);
 }
 
 /* Delete is offered on every version, including the active one (a draft activated by mistake must be removable). The database decides:
@@ -1946,7 +1951,7 @@ function renderVersions() {
                                     title="Open this version in the Curriculum tab, with its subjects, to carry on editing.">
                                     Edit subjects
                                     </button>
-                                    ${!v.retired_at ? `<button class="btn-small" data-activate="${v.id}"
+                                    ${!v.retired_at && !olderThanActive(v, VERSIONS) ? `<button class="btn-small" data-activate="${v.id}"
                                     ${v.subject_count === 0 ? 'disabled title="Encode subjects first"' : ''}>
                                     Make active
                                     </button>` : ''}

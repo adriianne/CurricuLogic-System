@@ -301,7 +301,7 @@ ${outside.length ? `
 
 <div class="sign">
   <div>Student signature</div>
-  <div>${esc(adviser ?? 'Faculty adviser')}<br>Faculty adviser</div>
+  <div>${adviser ? esc(adviser) + '<br>' : ''}Faculty adviser</div>
 </div>
 
 </body></html>`;

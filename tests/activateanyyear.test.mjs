@@ -1,4 +1,4 @@
-// db/164: any curriculum with subjects can be made active, and only the remarks in use are printed.
+// db/164 (the any-year rule, undone by db/169), and only the remarks in use are printed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,9 @@ test('db/164 drops only the forward-only check', () => {
         assert.match(sql, re);
 });
 
-test('Make active is offered on every version that is not retired', () => {
-    assert.match(read('features/department/departmentdashboard.js'), /!v\.retired_at \? `<button class="btn-small" data-activate=/);
+test('db/169 brings the forward-only check back, and the button follows it', () => {
+    assert.match(read('db/169_activate_forward_only.sql'), /v_year < v_active/);
+    assert.match(read('features/department/departmentdashboard.js'), /!v\.retired_at && !olderThanActive\(v, VERSIONS\) \? `<button class="btn-small" data-activate=/);
 });
 
 test('the remarks list only what is used, and a 2nd-year rule beyond Year 1 is shown', () => {

@@ -58,7 +58,8 @@ function build({ student = {}, program = null, curriculum = '', totalUnits = 0, 
     const average = numeric && weight > 0 ? Math.round((weighted / weight) * 100) / 100 : null;
 
     const groups = RG.groupByTerm(recs).map((g) => ({
-        label: g.label,
+        // the school year in full: "1st Sem · AY 2025–2026", not a bare year
+        label: g.label.replace(/· (\d{4})$/, (_, y) => `· AY ${y}–${Number(y) + 1}`),
         subjects: g.subjects,
         passed: g.passed,
         unitsEarned: g.unitsEarned,

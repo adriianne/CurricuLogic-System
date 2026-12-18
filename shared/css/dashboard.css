@@ -4509,9 +4509,10 @@ html[data-theme="dark"] .sa-warn { color: #fcd34d; }
     .sa-who { text-align: left; }
     .sa-stop-row td { display: block; text-align: left; }
 }
+/* Only while a Super Admin handover slip is on screen: then it alone is printed. Every other page prints as it is. */
 @media print {
-    body * { visibility: hidden !important; }
-    .sa-handover, .sa-handover * { visibility: visible !important; }
+    body:has(.sa-handover:not([hidden])) * { visibility: hidden !important; }
+    body:has(.sa-handover:not([hidden])) .sa-handover, body:has(.sa-handover:not([hidden])) .sa-handover * { visibility: visible !important; }
     .sa-handover { position: absolute; left: 0; top: 0; width: 100%; border: 1px solid #000; background: #fff; color: #000; }
     .sa-handover-actions { display: none !important; }
     .sa-secret { filter: none !important; }

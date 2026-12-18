@@ -198,7 +198,7 @@ describe('page and files', () => {
         const j = read('features/department/departmentdashboard.js');
         assert.match(h, /programreport\.js"><\/script>\s*<script src="\.\.\/\.\.\/shared\/js\/reports\/analytics\.js"><\/script>/);
         assert.match(h, /id="report-analytics-body"/);
-        assert.ok(j.includes('Analytics.build(raw, demand, { programName: name, totals })'));
+        assert.ok(j.includes('Analytics.build(raw, demand, { programName: name, termText, totals })'));
         assert.ok(j.includes('Analytics.loadTotals(supabase,'));
     });
 });
@@ -243,5 +243,16 @@ describe('db/126: an EDP result that is NULL means "not turned away"', () => {
         assert.ok(fix.includes('create or replace function public.section_demand(p_year integer, p_term integer)'));
         assert.ok(fix.includes('create or replace function public.section_demand_totals(p_year integer, p_term integer)'));
         assert.ok(!/\bcreate table\b|\balter table\b|\bdrop function\b/i.test(code(fix)));
+    });
+});
+
+describe('printouts name the school year, and ordinary pages can be printed', () => {
+    test('both programme reports say which school year and term they are of', () => {
+        for (const f of ['shared/js/reports/analytics.js', 'shared/js/reports/programreport.js']) assert.match(read(f), /As of ' \+ esc\(/);
+    });
+    test('the handover print rule applies only while a handover slip is shown', () => {
+        const css = read('shared/css/dashboard.css');
+        assert.match(css, /body:has\(\.sa-handover:not\(\[hidden\]\)\) \* \{ visibility: hidden/);
+        assert.doesNotMatch(css, /^\s*body \* \{ visibility: hidden/m);
     });
 });

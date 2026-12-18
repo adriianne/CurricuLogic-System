@@ -112,6 +112,7 @@ function timetableHtml({ section, termText, rows, subjectOf, programName }) {
   th, td { border: 1px solid #888; padding: 5px 7px; text-align: left; vertical-align: top; }
   th { background: #eee; }
   tr { break-inside: avoid; }
+  td:nth-child(2), td:nth-child(6) { white-space: nowrap; }
   p.foot { margin-top: 14px; color: #555; font-size: 11px; }
 </style></head><body>
 <h1>${esc(section)}</h1>
