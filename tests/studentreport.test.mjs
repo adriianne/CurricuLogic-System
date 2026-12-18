@@ -45,7 +45,7 @@ describe('build', () => {
         assert.equal(r2.average, null);
     });
     test('groups follow the transcript: newest term first', () => {
-        assert.equal(r.groups[0].label, '1st Sem · 2025');
+        assert.equal(r.groups[0].label, '1st Sem · AY 2025–2026');
         assert.ok(r.groups.length >= 2);
     });
     test('a student with no grades has an empty, honest report', () => {

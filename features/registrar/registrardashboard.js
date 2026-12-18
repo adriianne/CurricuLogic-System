@@ -1125,7 +1125,10 @@ async function loadProgramReport() {
     window.ProgramReport.mount($('report-program-actions'), () => PROGRAM_REPORT);
     try {
         const raw = await window.ProgramReport.load(supabase, { programId: PROGRAM_SCOPE === 'all' ? null : PROGRAM_SCOPE });
-        PROGRAM_REPORT = window.ProgramReport.build(raw, { programName: name });
+        let term = null;
+        try { term = await window.CurriculogicTerm?.load() ?? null; } catch (_) { term = null; }
+        const termText = term ? window.CurriculogicTerm.formatLabel(term.term, term.year) : '';
+        PROGRAM_REPORT = window.ProgramReport.build(raw, { programName: name, termText });
         const r = PROGRAM_REPORT;
         line.textContent = `${r.total} student${r.total === 1 ? '' : 's'} · average progress ${r.averagePercent === null ? '—' : r.averagePercent + '%'} · ${r.nearGraduation} within ${r.near} units of graduating · ${r.noGrades} without grades yet.`;
     } catch (err) {
