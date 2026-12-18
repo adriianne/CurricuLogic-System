@@ -1,6 +1,6 @@
 -- 169_activate_forward_only.sql
 --
--- STATUS: not yet applied.
+-- STATUS: APPLIED to the live database 18 Dec 2026 (an older year is refused, checked with a rolled-back call).
 --
 -- WHY
 --   18 Dec 2026: making an older curriculum active would put new students on it. The default moves forward only again
