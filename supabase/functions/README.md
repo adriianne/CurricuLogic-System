@@ -18,7 +18,7 @@ website and the others are single files.
 | `eligibility-chat` | Cura, the student chat | Built file: `dist/index.js`, entrypoint `index.js` |
 | `analyze-curriculum-document` | Reads an uploaded curriculum file (AI) | Two files: `index.ts` **and** `geminicall.mjs` (see below) |
 | `analyze-schedule-document` | Reads a photo of a schedule form (AI) | Two files: `index.ts` **and** `geminicall.mjs` (see below) |
-| `analyze-tor` | Reads photos or a PDF of a transcript of records (AI). **Not deployed yet**: see `docs/HANDOFF.md` | Three files: `index.ts`, `geminicall.mjs` **and** `torjudge.mjs`, the last two copied from `_shared/` |
+| `analyze-tor` | Reads photos or a PDF of a transcript of records (AI). Turned on by `TOR_SCAN` in `config.js` | Three files: `index.ts`, `geminicall.mjs` **and** `torjudge.mjs`, the last two copied from `_shared/` |
 | `sign-in` | Turns an ID or school email plus a password into a session | One file: `index.ts` |
 | `explain-eligibility` | Retired: always answers 410. Can be deleted in the dashboard | One file: `index.ts` |
 

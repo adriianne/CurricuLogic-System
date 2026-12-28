@@ -3,7 +3,7 @@
 // line could count for. It saves nothing: the page applies the rules, the Dean approves each line, and crediting goes
 // through registrar_credit_many.
 //
-// NOT DEPLOYED. See docs/HANDOFF.md. Deploy with three files side by side: index.ts, ../_shared/geminicall.mjs and
+// Deployed (seen answering on 28 Dec 2026). See docs/HANDOFF.md, entry 12. To deploy again, upload three files side by side: index.ts, ../_shared/geminicall.mjs and
 // ../_shared/torjudge.mjs. JWT check on; uses the existing secret GEMINI_API_KEY.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";

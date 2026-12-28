@@ -8,7 +8,7 @@
 //   what they claimed at registration stay with the Registrar.
 //   Only the Registrar adds or takes back a credit.
 //   Transferee transcript (db/152): "Upload a transcript" reads a CSV or Excel file of old subjects and credits the ones the Registrar confirms.
-//   Dean only: the same button also takes photos or a PDF, read with AI (torscan.js). Off until its server function is deployed (config.js, TOR_SCAN).
+//   Dean only: the same button also takes photos or a PDF, read with AI (torscan.js). config.js, TOR_SCAN, turns this on or off.
 //   Shiftees (db/151): "Move to another programme" and the old programme's passed subjects, each with "Carry over" that fills the credit form.
 //
 // The screen only talks to an `api` object, so the same screen runs on the live database (supabaseApi), in a preview and in tests (memoryApi).

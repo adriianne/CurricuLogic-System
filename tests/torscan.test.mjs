@@ -199,10 +199,10 @@ describe('the review', () => {
     });
 });
 
-describe('it is off until its server function is deployed', () => {
-    test('the switch is off, and the function is marked as not deployed', () => {
-        assert.match(read('shared/js/app/config.js'), /TOR_SCAN: false,/);
-        assert.match(read('supabase/functions/analyze-tor/index.ts'), /NOT DEPLOYED/);
+describe('the switch and the server function', () => {
+    test('the switch is on, the privacy notice covers it, and without the switch it stays off', () => {
+        assert.match(read('shared/js/app/config.js'), /TOR_SCAN: true,/);
+        assert.match(read('features/auth/html/privacynotice.html'), /Transcripts read by the AI service/);
         assert.equal(C.supabaseApi({}).canReadTor, false);
     });
     test('only an approved Department account may call it, and what was read is not logged', () => {

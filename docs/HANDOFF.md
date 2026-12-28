@@ -7,8 +7,8 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Fork and branch | `Row-Zee/CurricuLogic-System`, `dev-modifications` |
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **2**, optional: `db/pending/fork_credit_pass_mark.sql`, `db/pending/fork_dean_student_report.sql` |
-| Edge functions waiting | **1 new**: `analyze-tor` (entry 3), not deployed |
-| Changes to how the app works | Subject credits (entry 2); transcript scan, switched off (entry 3); upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7); one student page for the curriculum and the record, with grades (entry 9) |
+| Edge functions waiting | None. `analyze-tor` (entry 3) is deployed |
+| Changes to how the app works | Subject credits (entry 2); transcript scan (entry 3), **switched on in entry 12**; upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7); one student page for the curriculum and the record, with grades (entry 9) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
 
@@ -21,11 +21,25 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 |---|---|---|---|---|
 | `db/pending/fork_credit_pass_mark.sql` | One check inside the function `_credit_subject_core`: a credit's grade may be 1.00 to 3.00, no longer up to 5.00 | None. Credits already saved with a failing grade stay; the script only counts them | Yes, `fork_credit_pass_mark_rollback.sql`, nothing is lost | Waiting, not applied |
 | `db/pending/fork_dean_student_report.sql` | One condition inside the function `log_report_export`: the Dean may log a student report | None | Yes, `fork_dean_student_report_rollback.sql`, nothing is lost | Waiting, not applied (entry 7) |
-| `supabase/functions/analyze-tor` (new edge function) | No table, column, function or policy. It writes nothing; it only reads `department_staff` to check the caller | None by itself. When the Dean confirms, credits are saved by the existing `registrar_credit_many`, exactly as the spreadsheet upload does: rows in the credits table, the pairs in `subject_equivalent`, and a notice to the student | Delete the function. Credits are taken back with Revoke; the pairs stay remembered | Waiting, not deployed |
+| `supabase/functions/analyze-tor` (new edge function) | No table, column, function or policy. It writes nothing; it only reads `department_staff` to check the caller | None by itself. When the Dean confirms, credits are saved by the existing `registrar_credit_many`, exactly as the spreadsheet upload does: rows in the credits table, the pairs in `subject_equivalent`, and a notice to the student | Delete the function. Credits are taken back with Revoke; the pairs stay remembered | Deployed (seen 28 Dec 2026) |
 
 ## Changes
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
+
+### 12. The transcript scan is switched on (28 Dec 2026): CODE ONLY, needs the EDGE FUNCTION `analyze-tor`, already deployed
+
+- **What:** `TOR_SCAN` is now `true`, so the Dean's upload button also takes photos and PDFs, read by Gemini. Replaces "switched off" in
+  entries 3, 4 and 5.
+- **Why it was hidden:** only the switch. On 28 Dec 2026 the live `analyze-tor` answered, and refused a caller who was not signed in.
+- **Privacy:** section 3 of the privacy notice now has a draft about transcripts. **The school still has to approve it**, and agree that
+  transcripts may go to Google.
+- **Files:** `shared/js/app/config.js`, `features/auth/html/privacynotice.html`, `tests/torscan.test.mjs`; comments in `credits.js` and
+  `analyze-tor/index.ts` (no need to deploy it again); `supabase/functions/README.md`.
+- **Database:** nothing to run. Credits are saved only when the Dean confirms, as before.
+- **Tested:** the test suite. **Not tested:** a real transcript through the live function. Try a made-up one first.
+- **To bring in:** merge normally. If `main` publishes to Vercel, the scan is live as soon as it is pushed.
+- **To undo:** set `TOR_SCAN` to `false` and change its test back, or revert the commit.
 
 ### 11. The first-visit tour no longer comes back (26 Dec 2026): CODE ONLY, but it SAVES A MARK ON LIVE ACCOUNTS
 

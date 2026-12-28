@@ -70,9 +70,9 @@ function authOptions(roleKeys) {
 window.CURRICULOGIC = {
     SUPABASE_URL: 'https://kibleqlooeaetpbelhve.supabase.co',
     SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtpYmxlcWxvb2VhZXRwYmVsaHZlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzOTM1NjMsImV4cCI6MjEwMTk2OTU2M30.9XPjRgJh3rEuuX-fV0ZrtRiUnahfP8yl8yerzoSsnLk',
-    // "Scan a transcript" (shared/js/records/torscan.js). Turn on only after supabase/functions/analyze-tor is deployed and the
-    // privacy notice covers it: see docs/HANDOFF.md, entry 3. The preview page shows it with made-up results either way.
-    TOR_SCAN: false,
+    // "Scan a transcript" (shared/js/records/torscan.js). It needs the deployed function supabase/functions/analyze-tor.
+    // false hides it again: see docs/HANDOFF.md, entry 12. The preview page shows it with made-up results either way.
+    TOR_SCAN: true,
     AUTH_ROLE_BUCKET,
     authStorageKey,
     authOptions,
