@@ -640,8 +640,9 @@ function mount(opts) {
     }
 
     function creditRows() {
-        if (!S.credits.length) return '<div class="cr-empty">No subject has been credited to this student.</div>';
-        return `<ul class="cr-list">${[...liveCredits(), ...S.credits.filter(c => c.revoked_at)].map(creditItem).join('')}</ul>`;
+        // A credit that was taken back is not listed: it stays recorded in the database, but the list shows what counts now.
+        if (!liveCredits().length) return '<div class="cr-empty">No subject has been credited to this student.</div>';
+        return `<ul class="cr-list">${liveCredits().map(creditItem).join('')}</ul>`;
     }
 
     /* The subjects to choose from: the search box narrows them; suggested ones come first. */

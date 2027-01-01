@@ -20,12 +20,13 @@
 // as the AI's general description.
 
 (function (root, factory) {
-    if (typeof module === 'object' && module.exports) module.exports = factory(require('./credits.js'));
-    else root.CurriculogicTorScan = factory(null);
-}(typeof self !== 'undefined' ? self : this, function (credits) {
+    if (typeof module === 'object' && module.exports) module.exports = factory(require('./credits.js'), require('../curriculum/subjectgroups.js'));
+    else root.CurriculogicTorScan = factory(null, null);
+}(typeof self !== 'undefined' ? self : this, function (credits, subjectGroups) {
 'use strict';
 
 const C = () => credits ?? globalThis.CurriculogicCredits;
+const SG = () => subjectGroups ?? globalThis.CurriculogicSubjectGroups;
 const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -124,6 +125,10 @@ function readGrade(row, scale) {
         : other && !row.gradeEdited ? `Is ${text} a passing grade? It is not on our scale: ${other}.` : `Is ${text} a passing grade? It is not on our 1.00 to 5.00 scale.` };
 }
 
+/* Item 8: the units a line would give, if approved: the units of OUR subject for a pass; 0 for a fail, no subject, or a rejection. */
+const creditUnits = (r) => (r.ours && r.group !== 'cannot' && r.grade?.state === 'pass' && r.decision !== 'rejected' ? num(r.ours.units) ?? 0 : 0);
+const creditNote = (r) => { const n = creditUnits(r); return `<span class="ts-cu${n ? ' on' : ''}" title="${n ? 'Units this line gives once approved' : 'This line gives no credit'}">Credit ${n}</span>`; };
+
 const LEVELS = { strong: ['Strong match', 3], possible: ['Possible match', 2], weak: ['Weak match', 1] };
 
 /* Everything known about one line, as checks a person can read, and the strength that follows from them.
@@ -163,10 +168,12 @@ function assess(row, { subjects, scale }) {
     if (row.disagree) add('warn', `The AI suggested another subject: ${row.disagree}.`);
     if (row.twice) add('warn', `Also matched by ${row.twice}. A subject can be credited once.`);
 
+    if (row.suggested) out.checks.unshift({ mark: 'warn', text: `Only a suggestion: the title looks a little like ${ours.title}. Nothing else says they are the same.` });
     const doubts = out.checks.filter((c) => c.mark === 'warn').length;
     const alike = coverage === 'same' || coverage === 'mostly';
     out.level = (paired || title) && !doubts ? 'strong'
         : coverage === 'different' || (levels[0] && levels[1] && levels[0] !== levels[1]) || (!paired && !title && !alike) || doubts > 2 ? 'weak' : 'possible';
+    if (row.suggested) out.level = 'weak';          // a suggestion is never sure, whatever else fits
     out.group = out.level === 'strong' ? 'can' : 'check';
     out.why = out.group === 'can' ? '' : (out.checks.find((c) => c.mark === 'warn')?.text ?? 'The titles are different. Check that they teach the same.');
     return out;
@@ -191,14 +198,22 @@ function assessAll(rows, ctx) {
 /* The lines the server sent, with the subject each starts on: one that was paired before or has the same title wins over the AI. */
 function startRows(lines, matches, subjects) {
     const byCode = new Map(subjects.map((s) => [String(s.code).toUpperCase(), s]));
-    return lines.map((l, i) => {
+    const rows = lines.map((l, i) => {
         const ai = byCode.get(String(l.countsFor ?? '').toUpperCase()) ?? null;
         const found = [...(matches[i] ?? [])].sort((a, b) => b.score - a.score);
         const sure = found[0]?.score >= 60 && (found.length === 1 || found[0].score > found[1].score) ? found[0] : null;
         const pick = sure ? subjects.find((s) => String(s.id) === String(sure.subject_id)) ?? ai : ai;
         return { ...l, matches: found, gradeText: squash(l.grade), aiSubjectId: ai?.id ?? null, subjectId: pick ? String(pick.id) : '',
-            disagree: pick && ai && pick !== ai ? `${ai.code} ${ai.title}` : '', decision: null, open: false };
+            disagree: pick && ai && pick !== ai ? `${ai.code} ${ai.title}` : '', decision: null, open: false, suggested: false };
     });
+    // Item 10: a line with no subject gets the most alike subject nobody else has, as a weak suggestion to look at.
+    const taken = new Set(rows.filter((r) => r.subjectId).map((r) => r.subjectId));
+    rows.forEach((r) => {
+        if (r.subjectId) return;
+        const near = r.matches.find((m) => m.score > 0 && !taken.has(String(m.subject_id)) && subjects.some((s) => String(s.id) === String(m.subject_id)));
+        if (near) { r.subjectId = String(near.subject_id); r.suggested = true; taken.add(r.subjectId); }
+    });
+    return rows;
 }
 
 /* Is the name on the transcript somebody else's? Only when neither the first nor the last name is in it. */
@@ -229,25 +244,65 @@ const GROUPS = [
 ];
 const MARKS = { ok: 'fa-check', warn: 'fa-triangle-exclamation', info: 'fa-circle-info' };
 
+/* ---------------------------------------------------------------------------------------------- the prospectus view */
+
+/* What a curriculum subject shows in the "By prospectus" view, from the line that owns it (or none). */
+const PLACE_LABEL = { approved: 'Approved', can: 'Can be credited', check: 'Please check', syllabus: 'Waiting for the syllabus', rejected: 'Rejected', none: 'Not covered' };
+const placeState = (r) => (!r ? 'none' : r.decision === 'approved' ? 'approved' : r.decision === 'rejected' ? 'rejected' : r.decision === 'syllabus' ? 'syllabus' : r.group === 'can' ? 'can' : 'check');
+
+/* The curriculum laid out by year and semester, each subject with the transcript line that would count for it.
+   subjects: what is left of the curriculum (year_level and term come with it). all: the assessed lines (assessAll).
+   assessAll leaves one line per subject, so a subject has at most one line. Pure, so it is tested without a screen. */
+function prospectusPlan(subjects, all) {
+    const owner = new Map();
+    all.forEach((r, i) => { if (r.group !== 'cannot' && r.ours && r.subjectId) owner.set(String(r.subjectId), [r, i]); });
+    const item = (s) => { const [row = null, index = -1] = owner.get(String(s.id)) ?? []; return { subject: s, row, index, state: placeState(row) }; };
+    const tidy = (p) => { const items = p.rows.map(item); return { key: p.key, label: p.label, units: p.units, items, matched: items.filter((x) => x.state !== 'none').length }; };
+    const grouped = SG().group(subjects ?? []);
+    const years = grouped.years.map((y) => {
+        const semesters = y.semesters.map(tidy).filter((p) => p.items.length);
+        return { year: y.year, label: y.label, semesters, subjects: y.subjects, matched: semesters.reduce((n, p) => n + p.matched, 0) };
+    });
+    const electives = grouped.electives.groups.map(tidy).filter((p) => p.items.length);
+    const placed = [...years.flatMap((y) => y.semesters), ...electives].flatMap((p) => p.items);
+    const approved = placed.filter((x) => x.state === 'approved');
+    return {
+        years, electives,
+        total: placed.length,
+        matched: placed.filter((x) => x.state !== 'none').length,
+        approved: approved.length,
+        approvedUnits: approved.reduce((n, x) => n + (num(x.subject.units) ?? 0), 0),
+        // lines that belong to no curriculum subject: they are only on the "By decision" list
+        elsewhere: all.filter((r) => r.group === 'cannot' || !r.ours).length,
+    };
+}
+
 function mount(opts) {
     const { host, subjects, student, readTor, suggest, save, onClose, onSheet } = opts;
-    const S = { stage: 'files', files: [], busy: '', error: '', rows: [], school: squash(opts.school), reason: squash(opts.reason), scale: 'unknown', printedName: '', leftOut: [], unchecked: 0, dead: false };
+    const S = { stage: 'files', files: [], busy: '', error: '', rows: [], school: squash(opts.school), reason: squash(opts.reason), scale: 'unknown', printedName: '', leftOut: [], unchecked: 0, dead: false, view: 'decision', yearOpen: {}, scrollTo: null };
 
     const rows = () => assessAll(S.rows, { subjects: subjects(), scale: S.scale });
     const total = () => S.files.reduce((n, f) => n + f.bytes.length, 0);
 
+    const sizeText = (n) => (n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+    /* The same upload pieces as Grade upload: "Choose file" block, file cards, status bar (dashboard.css, prospectus.css). */
     function filesView() {
         return `
-        <p class="ts-lead">Accepted files: JPG, PNG, HEIC, WebP, GIF, BMP, AVIF, PDF, Excel (.xlsx, .xls) and CSV.</p>
-        <label class="ts-drop${S.busy ? ' is-busy' : ''}"><i class="fa-solid fa-upload" aria-hidden="true"></i>
-            <b>${S.files.length ? 'Add another page' : 'Choose a file'}</b>
-            <input type="file" multiple accept="${ACCEPT}" data-ts="files" aria-label="Choose photos, a PDF, or an Excel or CSV file"${S.busy ? ' disabled' : ''}></label>
-        ${S.files.length ? `<ul class="ts-files">${S.files.map((f, i) => `
-            <li>${f.url && f.mimeType !== 'application/pdf' ? `<img src="${esc(f.url)}" alt="">` : `<i class="fa-solid ${f.mimeType === 'application/pdf' ? 'fa-file-pdf' : 'fa-image'}" aria-hidden="true"></i>`}
-                <span>${esc(f.name)}</span><button type="button" class="cr-x" data-ts="drop" data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button></li>`).join('')}</ul>` : ''}
-        <p class="cr-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Photos and PDFs are sent to Google Gemini to be read. Cover the address, birth date and ID number first.</p>
-        <div class="cr-actions"><button type="button" class="btn-accent" data-ts="read"${S.files.length && !S.busy ? '' : ' disabled'}>Read the transcript</button>
-            <button type="button" class="btn-small" data-ts="close">Cancel</button></div>`;
+        <div class="upload-source ts-source">
+            <div class="upload-source-head"><span class="card-step">1</span><span>File</span></div>
+            <p class="upload-source-hint">Photos of the pages, a PDF, or an Excel or CSV file. Add every page of the transcript, then read it. Every line is checked before anything is saved.</p>
+            <label class="upload-pick upload-pick-block ts-pick${S.busy ? ' is-busy' : ''}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i>
+                <span>${S.files.length ? 'Add another page' : 'Choose file'}</span>
+                <span class="upload-pick-hint">JPG, PNG, HEIC, WebP, PDF, .xlsx, .xls, .csv</span>
+                <input type="file" multiple accept="${ACCEPT}" data-ts="files" aria-label="Choose photos, a PDF, or an Excel or CSV file"${S.busy ? ' disabled' : ''}></label>
+            ${S.files.map((f, i) => `
+            <div class="gu-file">${f.url && f.mimeType !== 'application/pdf' ? `<img class="ts-thumb" src="${esc(f.url)}" alt="">` : `<i class="fa-solid ${f.mimeType === 'application/pdf' ? 'fa-file-pdf' : 'fa-image'}" aria-hidden="true"></i>`}
+                <div class="gu-file-meta"><p class="gu-file-name">${esc(f.name)}</p><p class="gu-file-size">${sizeText(f.bytes.length)}${S.files.length > 1 ? ` · page ${i + 1}` : ''}</p></div>
+                <button class="gu-icon-btn" type="button" data-ts="drop" data-i="${i}" aria-label="Remove ${esc(f.name)}"${S.busy ? ' disabled' : ''}><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div>`).join('')}
+            <div class="ts-actions"><button type="button" class="btn-accent gu-check" data-ts="read"${S.files.length && !S.busy ? '' : ' disabled'}><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i> <span>Read the transcript</span></button>
+            <button type="button" class="btn-small ts-cancel" data-ts="close">Cancel</button></div>
+        </div>
+        <p class="cr-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Photos and PDFs are sent to Google Gemini to be read. Cover the address, birth date and ID number first.</p>`;
     }
 
     const meter = (level) => `<span class="ts-level ${level}"><i></i><i></i><i></i> ${LEVELS[level][0]}</span>`;
@@ -294,18 +349,68 @@ function mount(opts) {
         const showApprove = r.group === 'can' || (r.group === 'check' && (r.open || r.decision === 'approved'));
         return `<li class="ts-card ${r.decision ?? ''}" data-ts-card="${i}">
             <div class="ts-row">
-                <div class="ts-old"><b>${esc(r.title)}</b><span class="dim">${r.code ? `<span class="mono">${esc(r.code)}</span> · ` : ''}grade <b>${esc(r.gradeText || '?')}</b> · <b>${esc(unitsText(num(r.units)))}</b>${r.taken ? ` · ${esc(r.taken)}` : ''}</span></div>
-                <i class="fa-solid fa-arrow-right ts-arrow" aria-hidden="true"></i>
+                <div class="ts-old"><b>${esc(r.title)}</b><span class="dim">${r.code ? `<span class="mono">${esc(r.code)}</span>` : ''}${r.code && r.taken ? ' · ' : ''}${r.taken ? esc(r.taken) : ''}</span></div>
+                <div class="ts-cell" data-label="Grade"><b>${esc(r.gradeText || '?')}</b></div>
+                <div class="ts-cell" data-label="Units">${esc(num(r.units) ?? '?')}</div>
                 <div class="ts-new">${r.ours && r.group !== 'cannot' ? `<b><span class="mono">${esc(r.ours.code)}</span> ${esc(r.ours.title)}</b><span class="dim">${esc(unitsText(num(r.ours.units)))}${r.grade.state === 'pass' ? ` · saved as ${saved}` : ''}</span>` : `<span class="dim">${esc(r.why)}</span>`}</div>
-                <div class="ts-act">${r.level ? meter(r.level) : ''}
+                <div class="ts-cell ts-cm" data-label="Credit and match">${creditNote(r)}${r.level ? meter(r.level) : '<span class="dim">No match</span>'}</div>
+                <div class="ts-act">
                     <div class="ts-buttons">
                     ${showApprove ? `<button type="button" class="ts-yes${r.decision === 'approved' ? ' on' : ''}" data-ts="approve" data-i="${i}" aria-pressed="${r.decision === 'approved'}"${mayApprove ? '' : ' disabled title="Say first whether the grade is a pass"'}><i class="fa-solid fa-check" aria-hidden="true"></i> ${r.decision === 'approved' ? 'Approved' : 'Approve'}</button>` : ''}
                     ${r.group !== 'cannot' ? `<button type="button" class="ts-no${r.decision === 'rejected' ? ' on' : ''}" data-ts="reject" data-i="${i}" aria-pressed="${r.decision === 'rejected'}"><i class="fa-solid fa-xmark" aria-hidden="true"></i> ${r.decision === 'rejected' ? 'Rejected' : 'Reject'}</button>` : ''}
                     <button type="button" class="btn-small" data-ts="open" data-i="${i}" aria-expanded="${!!r.open}">${r.open ? 'Close' : r.group === 'can' ? 'Compare' : r.group === 'check' ? 'Review' : 'Open'}</button></div></div>
             </div>
             ${r.group === 'check' && !r.open ? `<p class="ts-why"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${esc(r.why)}${r.decision === 'syllabus' ? ' <b>Waiting for the syllabus.</b>' : ''}</p>` : ''}
+            ${sureNote(r, i)}
             ${r.open ? details(r, i) : ''}</li>`;
     }
+
+    /* Item 9: asked after Approve on a line that was not sure. Yes approves, Not yet leaves it waiting. */
+    const sureNote = (r, i) => (r.asking ? `<p class="ts-sure" role="alert"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span><b>Are you sure?</b> This is only a ${esc((LEVELS[r.level]?.[0] ?? 'match').toLowerCase())}. Approve it only if you have compared the two subjects.</span> <span class="ts-buttons"><button type="button" class="ts-yes" data-ts="approve" data-i="${i}">Yes, approve</button><button type="button" class="btn-small" data-ts="unsure" data-i="${i}">Not yet</button></span></p>` : '');
+
+    /* One curriculum subject of the "By prospectus" view: the subject, the transcript line counting for it, and what can be done. */
+    function placeRow(it) {
+        const { subject: s, row: r, index: i, state } = it;
+        const line = r
+            ? `<b>${esc(r.title)}</b>${r.code ? `<span class="dim mono">${esc(r.code)}</span>` : ''}`
+            : '<span class="dim">Nothing on this transcript counts for it.</span>';
+        const mayApprove = r && r.ours && r.grade.state === 'pass';
+        const buttons = !r ? '' : `
+            ${r.group === 'can' || r.decision === 'approved' ? `<button type="button" class="ts-yes${r.decision === 'approved' ? ' on' : ''}" data-ts="approve" data-i="${i}" aria-pressed="${r.decision === 'approved'}"${mayApprove ? '' : ' disabled title="Say first whether the grade is a pass"'}><i class="fa-solid fa-check" aria-hidden="true"></i> ${r.decision === 'approved' ? 'Approved' : 'Approve'}</button>` : ''}
+            ${r.group === 'check' && r.decision !== 'approved' ? `<button type="button" class="btn-small" data-ts="review" data-i="${i}">Review</button>` : ''}
+            <button type="button" class="ts-no${r.decision === 'rejected' ? ' on' : ''}" data-ts="reject" data-i="${i}" aria-pressed="${r.decision === 'rejected'}"><i class="fa-solid fa-xmark" aria-hidden="true"></i> ${r.decision === 'rejected' ? 'Rejected' : 'Reject'}</button>`;
+        return `<li class="ts-pr ${state}">
+            <div class="ts-pr-subject"><b><span class="mono">${esc(s.code)}</span> ${esc(s.title)}</b><span class="dim">${esc(unitsText(num(s.units)))}</span></div>
+            <div class="ts-pr-line">${line}</div>
+            <div class="ts-cell" data-label="Grade">${r ? `<b>${esc(r.gradeText || '?')}</b>` : ''}</div>
+            <div class="ts-cell" data-label="Units">${r ? esc(num(r.units) ?? '?') : ''}</div>
+            <div class="ts-cell" data-label="Credit">${r ? creditNote(r) : ''}</div>
+            <div class="ts-pr-act"><span class="ts-chip ${state}">${PLACE_LABEL[state]}</span>${buttons ? `<div class="ts-buttons">${buttons}</div>` : ''}</div>${r ? sureNote(r, it.index) : ''}</li>`;
+    }
+
+    /* The curriculum by year and semester, the way the student's prospectus reads. */
+    function prospectusView(all) {
+        const plan = prospectusPlan(subjects(), all);
+        const semester = (p) => `<section class="ts-sem"><h5>${esc(p.label)} <span class="dim">${plural(p.items.length, 'subject')} · ${plural(p.units, 'unit')}</span></h5>
+            <ul class="ts-list ts-plist">${p.items.map(placeRow).join('')}</ul></section>`;
+        const block = (key, label, matched, total, inner) => `<details class="ts-group ts-year"${S.yearOpen[key] ?? matched > 0 ? ' open' : ''}>
+            <summary data-ts="year" data-i="${esc(key)}"><b>${esc(label)}</b> <span class="cr-count">${matched}/${total}</span> <span class="dim ts-hint">${matched ? `${matched} of ${plural(total, 'subject')} matched` : 'Nothing matched here'}</span></summary>${inner}</details>`;
+        if (!plan.total) return '<p class="cr-note">Every subject of the curriculum has already been passed or credited, so there is nothing left to line up.</p>';
+        return `
+        <p class="ts-pr-sum"><b>${plan.matched}</b> of <b>${plural(plan.total, 'subject')}</b> still to take match a line of this transcript · <b>${plan.approved}</b> approved (${plural(plan.approvedUnits, 'unit')})</p>
+        ${plan.elsewhere ? `<p class="cr-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${plural(plan.elsewhere, 'line')} of the transcript ${plan.elsewhere === 1 ? 'belongs' : 'belong'} to no subject of this curriculum.
+            <button type="button" class="btn-small" data-ts="view-decision">See ${plan.elsewhere === 1 ? 'it' : 'them'} by decision</button></p>` : ''}
+        <div class="ts-xscroll"><div class="ts-xin">
+        <div class="ts-pr-cols" aria-hidden="true"><span>Subject of the curriculum</span><span>Line of the transcript</span><span>Grade</span><span>Units</span><span>Credit</span><span>Status</span></div>
+        ${plan.years.map((y) => block(y.year, y.label, y.matched, y.subjects, y.semesters.map(semester).join(''))).join('')}
+        ${plan.electives.length ? block('electives', 'Elective courses', plan.electives.reduce((n, p) => n + p.matched, 0), plan.electives.reduce((n, p) => n + p.items.length, 0), plan.electives.map(semester).join('')) : ''}
+        </div></div>
+        <p class="cr-note">Only the subjects the student still has to take are listed. Subjects already passed or credited are left out.</p>`;
+    }
+
+    const viewSwitch = () => `<div class="ts-views" role="group" aria-label="How to show the lines of the transcript">
+        <button type="button" data-ts="view-decision" aria-pressed="${S.view === 'decision'}"><i class="fa-solid fa-list-check" aria-hidden="true"></i> By decision</button>
+        <button type="button" data-ts="view-prospectus" aria-pressed="${S.view === 'prospectus'}"><i class="fa-solid fa-table-list" aria-hidden="true"></i> By prospectus</button></div>`;
 
     function reviewView() {
         const all = rows();
@@ -321,10 +426,11 @@ function mount(opts) {
         ${S.unchecked ? `<p class="ts-alert"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i> <span>Earlier credits could not be looked up for ${plural(S.unchecked, 'subject')}.</span></p>` : ''}
         <div class="cr-grid"><label class="cr-field cr-grow"><span>School</span><input type="text" maxlength="120" data-ts="school" value="${esc(S.school)}" placeholder="Not read: type it if you know it"></label>
             <label class="cr-field cr-grow"><span>Note (optional)</span><input type="text" maxlength="300" data-ts="reason" value="${esc(S.reason)}" placeholder="For example, Compared with the original TOR"></label></div>
-        ${GROUPS.map(([key, label, icon, hint]) => {
+        ${viewSwitch()}
+        ${S.view === 'prospectus' ? prospectusView(all) : GROUPS.map(([key, label, icon, hint]) => {
             const list = all.map((r, i) => [r, i]).filter(([r]) => r.group === key);
             if (!list.length) return '';
-            const body = `<ul class="ts-list">${list.map(([r, i]) => card(r, i)).join('')}</ul>`;
+            const body = `<div class="ts-thead" aria-hidden="true"><span>Transcript subject</span><span>Grade</span><span>Units</span><span>Counts for here</span><span>Credit · Match</span><span></span></div><ul class="ts-list">${list.map(([r, i]) => card(r, i)).join('')}</ul>`;
             const head = `<i class="fa-solid ${icon}" aria-hidden="true"></i> <b>${label}</b> <span class="cr-count">${list.length}</span> <span class="dim ts-hint">${hint}</span>`;
             return key === 'cannot' ? `<details class="ts-group cannot"${S.showCannot ? ' open' : ''}><summary data-ts="cannot">${head}</summary>${body}</details>`
                 : `<section class="ts-group ${key}"><div class="ts-group-head">${head}${key === 'can' && clear > 1 ? `<button type="button" class="btn-small" data-ts="approve-all"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Approve all ${clear}</button>` : ''}</div>${body}</section>`;
@@ -339,6 +445,17 @@ function mount(opts) {
             <button type="button" class="btn-small" data-ts="again">Scan again</button><button type="button" class="btn-small" data-ts="close">Cancel</button></div></div>`}`;
     }
 
+    /* The upload bar: each step moves it, and while the AI reads it creeps forward (the service reports no progress), never past 88%. */
+    const progressBar = () => { const p = Math.round(S.prog.pct); return `<div class="gu-status-row"><span class="gu-status-text" data-prog="label">${esc(S.prog.label)}</span><span class="gu-status-pct" data-prog="pct">${p}%</span></div><div class="gu-status-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="Progress"><div class="gu-status-fill" style="width:${p}%"></div></div>`; };
+    function setProg(pct, label) {
+        S.prog = { pct: Math.max(S.prog?.pct ?? 0, Math.min(100, pct)), label: label ?? S.prog?.label ?? '' };
+        const bar = host.querySelector?.('.gu-status-track');
+        if (!bar) { paint(); return; }
+        const p = Math.round(S.prog.pct);
+        bar.setAttribute('aria-valuenow', String(p)); bar.firstElementChild.style.width = `${p}%`;
+        host.querySelector('[data-prog="label"]').textContent = S.prog.label; host.querySelector('[data-prog="pct"]').textContent = `${p}%`;
+    }
+
     function paint() {
         if (S.dead) return;
         const at = globalThis.document?.activeElement;
@@ -348,22 +465,27 @@ function mount(opts) {
             <div class="cr-panel-head"><div><h4>${S.stage === 'files' ? 'Upload a transcript' : 'Review the transcript'}</h4></div><button type="button" class="cr-x" data-ts="close" aria-label="Close">&times;</button></div>
             <ol class="cr-steps" aria-label="Steps">${['File', 'Review', 'Confirm'].map((s, i) => `<li class="${i + 1 === step ? 'on' : i + 1 < step ? 'done' : ''}"${i + 1 === step ? ' aria-current="step"' : ''}><b>${i + 1}</b>${s}</li>`).join('')}</ol>
             ${S.error ? `<p class="msg bad" role="alert">${esc(S.error)}</p>` : ''}
-            ${S.busy ? `<p class="ts-busy" role="status"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${esc(S.busy)}</p>` : ''}
+            ${S.busy ? `<div class="gu-status ts-busy" role="status" aria-live="polite">${S.prog ? progressBar() : `<div class="gu-status-row"><span class="gu-status-text"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${esc(S.busy)}</span></div>`}</div>` : ''}
             ${S.stage === 'files' ? filesView() : reviewView()}</div>`;
-        if (back) (host.querySelector(back) ?? null)?.focus?.({ preventScroll: true });
+        if (S.scrollTo != null) {       // "Review" on the prospectus view: the line is opened in the list, so show it
+            const card = host.querySelector?.(`[data-ts-card="${S.scrollTo}"]`); S.scrollTo = null;
+            card?.scrollIntoView?.({ block: 'center' });
+        } else if (back) (host.querySelector(back) ?? null)?.focus?.({ preventScroll: true });
     }
 
     const forget = () => { for (const f of S.files) if (f.url) URL.revokeObjectURL(f.url); S.files = []; };
     const work = async (label, fn) => {
         if (S.busy) return;
-        S.busy = label; S.error = ''; paint();
+        S.busy = label; S.error = ''; S.prog = null; paint();
         try { await fn(); } catch (e) { S.error = e?.message || 'Something went wrong. Try again.'; }
-        S.busy = ''; paint();
+        S.busy = ''; S.prog = null; paint();
     };
 
     async function addFiles(list) {
         await work('Preparing the photos…', async () => {
+            let done = 0;
             for (const file of list) {
+                setProg((done / list.length) * 100, `Preparing ${squash(file.name)} (${done + 1} of ${list.length})`); done++;
                 if (onSheet && ['excel', 'text'].includes(C()?.fileKind?.(file.name, await file.arrayBuffer()))) {
                     if (S.files.length || list.length > 1) throw new Error(`${squash(file.name)} is a spreadsheet. Upload it by itself.`);
                     S.dead = true; await onSheet(file); return;
@@ -380,11 +502,18 @@ function mount(opts) {
     async function read() {
         await work('Reading the transcript. This can take a minute…', async () => {
             const own = subjects();
-            const a = await readTor({ files: S.files.map((f) => ({ mimeType: f.mimeType, data: toBase64(f.bytes) })),
-                subjects: own.map((s) => ({ code: s.code, title: s.title, units: s.units, lab: s.lab_units })) });
+            setProg(4, `Sending ${plural(S.files.length, 'page')}`);
+            const payload = { files: S.files.map((f) => ({ mimeType: f.mimeType, data: toBase64(f.bytes) })),
+                subjects: own.map((s) => ({ code: s.code, title: s.title, units: s.units, lab: s.lab_units })) };
+            const began = Date.now();
+            const tick = setInterval(() => { const p = S.prog?.pct ?? 0; if (p < 88) setProg(p + (88 - p) * 0.045, `Reading the transcript: ${Math.round((Date.now() - began) / 1000)} s (usually 20 to 60 s)`); }, 500);
+            let a;
+            try { setProg(8, 'Reading the transcript'); a = await readTor(payload); } finally { clearInterval(tick); }
+            setProg(90, 'Checking earlier credits');
             const lines = a?.lines ?? [];
             if (!lines.length) throw new Error('No subjects were found. Use a clear, straight photo of the page with the grades.');
-            const matches = await askAll(lines, (l) => suggest(l.code, l.title));
+            let looked = 0;
+            const matches = await askAll(lines, async (l) => { try { return await suggest(l.code, l.title); } finally { setProg(90 + (++looked / lines.length) * 9, `Checking earlier credits (${looked} of ${lines.length})`); } });
             S.unchecked = matches.filter((m) => m === null).length;
             S.rows = startRows(lines, matches, own);
             S.school = squash(a.school) || S.school; S.scale = a.scale ?? 'unknown'; S.printedName = squash(a.studentName); S.leftOut = a.leftOut ?? [];
@@ -407,12 +536,12 @@ function mount(opts) {
         if (k === 'files') { addFiles([...(e.target.files ?? [])]); return; }
         const row = S.rows[Number(e.target.dataset.i)];
         if (!row) return;
-        if (k === 'subject') row.subjectId = e.target.value;
+        if (k === 'subject') { row.subjectId = e.target.value; row.suggested = false; }
         else if (k === 'grade') { row.gradeText = squash(e.target.value); row.gradeEdited = true; row.gradeOk = false; row.remark = ''; }
         else if (k === 'units') row.units = num(String(e.target.value).replace(',', '.'));
         else if (k === 'gradeok') row.gradeOk = !!e.target.checked;
         else return;
-        row.decision = null;         // what was decided on is not what is there now
+        row.decision = null; row.asking = false;         // what was decided on is not what is there now
         S.stage = 'review'; paint();
     });
     host.addEventListener('input', (e) => {
@@ -426,15 +555,24 @@ function mount(opts) {
         if (k === 'drop') { const [f] = S.files.splice(i, 1); if (f?.url) URL.revokeObjectURL(f.url); }
         else if (k === 'read') { read(); return; }
         else if (k === 'cannot') { S.showCannot = !S.showCannot; e.preventDefault?.(); }
+        else if (k === 'view-decision' || k === 'view-prospectus') S.view = k === 'view-prospectus' ? 'prospectus' : 'decision';
+        else if (k === 'year') {
+            const was = b.closest?.('details')?.open ?? false;
+            S.yearOpen[b.dataset.i] = !was; e.preventDefault?.();
+        }
+        else if (k === 'review') { if (!row) return; row.open = true; S.view = 'decision'; S.scrollTo = i; }
         else if (k === 'open') { row.open = !row.open; }
         else if (k === 'approve') {
             const now = rows(); const me = now[i];
             if (!me.ours || me.grade.state !== 'pass') return;
             const other = now.find((r, j) => j !== i && r.decision === 'approved' && String(r.subjectId) === String(me.subjectId));
             S.error = other ? `${me.ours.code} is already approved for ${other.title}. A subject can be credited once.` : '';
-            if (!other) { row.decision = row.decision === 'approved' ? null : 'approved'; if (row.decision) row.open = false; }
+            // Item 9: a line the rules were not sure about is approved only after a second, explicit yes.
+            if (!other && row.decision !== 'approved' && me.group === 'check' && !row.asking) { row.asking = true; S.scrollTo = i; }
+            else if (!other) { row.asking = false; row.decision = row.decision === 'approved' ? null : 'approved'; if (row.decision) row.open = false; }
         }
-        else if (k === 'reject' || k === 'syllabus') { const d = k === 'reject' ? 'rejected' : 'syllabus'; row.decision = row.decision === d ? null : d; if (row.decision) row.open = false; }
+        else if (k === 'unsure') { row.asking = false; }
+        else if (k === 'reject' || k === 'syllabus') { row.asking = false; const d = k === 'reject' ? 'rejected' : 'syllabus'; row.decision = row.decision === d ? null : d; if (row.decision) row.open = false; }
         else if (k === 'approve-all') rows().forEach((r, j) => { if (r.group === 'can' && r.decision === null) S.rows[j].decision = 'approved'; });
         else if (k === 'confirm') {
             const O = C(); S.error = O.originOk(S.school) ? O.reasonOk(S.reason) ? '' : O.BAD_REASON : 'The school is optional. Leave it empty, or type 2 to 120 characters.';
@@ -465,9 +603,10 @@ function mount(opts) {
 
 /* What the preview page shows instead of a real answer (no file leaves the computer there). Ids are the preview's own subjects. */
 const SAMPLE_SUBJECTS = [
-    ['CC-INTCOM11', 'Introduction to Computing', 3, 1], ['CC-COMPROG11', 'Computer Programming 1', 3, 1], ['CC-COMPROG12', 'Computer Programming 2', 3, 1], ['CC-DISCRET12', 'Discrete Structures', 3, 0],
-    ['ENGL 101', 'Purposive Communication', 3, 0], ['MATH 100', 'Mathematics in the Modern World', 3, 0], ['CC-QUAMETH22', 'Quantitative Methods with Statistics', 3, 0], ['PE 101', 'Physical Fitness', 2, 0], ['RIZAL 101', 'Life and Works of Rizal', 3, 0],
-].map(([code, title, units, lab], i) => ({ id: i + 1, code, title, units, lab_units: lab }));
+    ['CC-INTCOM11', 'Introduction to Computing', 3, 1, 1, 1], ['CC-COMPROG11', 'Computer Programming 1', 3, 1, 1, 1], ['CC-COMPROG12', 'Computer Programming 2', 3, 1, 1, 2], ['CC-DISCRET12', 'Discrete Structures', 3, 0, 1, 2],
+    ['ENGL 101', 'Purposive Communication', 3, 0, 1, 2], ['MATH 100', 'Mathematics in the Modern World', 3, 0, 1, 1], ['CC-QUAMETH22', 'Quantitative Methods with Statistics', 3, 0, 2, 2], ['PE 101', 'Physical Fitness', 2, 0, 1, 1], ['RIZAL 101', 'Life and Works of Rizal', 3, 0, 2, 1],
+    ['IT-EL1', 'IT Elective 1', 3, 0, null, null],
+].map(([code, title, units, lab, year, term], i) => ({ id: i + 1, code, title, units, lab_units: lab, year_level: year, term }));
 const SAMPLE = {
     school: 'Sample State College', studentName: '', scale: 'one_is_highest', leftOut: ['College of Information Technology', 'First Semester 2024-2025'],
     lines: [
@@ -482,5 +621,5 @@ const SAMPLE = {
     ].map(([code, title, grade, units, countsFor, coverage, about, ourAbout, both, missing]) => ({ page: 1, file: 1, code, title, grade, units, remark: '', taken: '1st Sem 2024-2025', clear: true, countsFor, coverage, about, ourAbout, both, missing })),
 };
 
-return { mount, sniff, prepare, readGrade, assessAll, startRows, otherPerson, askAll, sameTitle, lookupUrl, MAX_FILES, SAMPLE, SAMPLE_SUBJECTS };
+return { mount, sniff, prepare, readGrade, assessAll, startRows, otherPerson, askAll, sameTitle, lookupUrl, prospectusPlan, creditUnits, MAX_FILES, SAMPLE, SAMPLE_SUBJECTS };
 }));

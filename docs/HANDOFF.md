@@ -7,7 +7,7 @@ For the owner of `adriianne/CurricuLogic-System`, and for the Claude Code sessio
 | Fork and branch | `Row-Zee/CurricuLogic-System`, `dev-modifications` |
 | Started from | `adriianne/CurricuLogic-System` `main` at `b1920c7` (18 Dec 2026) |
 | Database scripts waiting | **2**, optional: `db/pending/fork_credit_pass_mark.sql`, `db/pending/fork_dean_student_report.sql` |
-| Edge functions waiting | None. `analyze-tor` (entry 3) is deployed |
+| Edge functions waiting | None. `analyze-tor` (entry 3) is deployed, version 2 since 1 Jan 2027 (see the correction in entry 12) |
 | Changes to how the app works | Subject credits (entry 2); transcript scan (entry 3), **switched on in entry 12**; upload tells file types apart (entry 4). Entry 5 is a developer tool only; one upload button (entry 6); parts that did not connect (entry 7); one student page for the curriculum and the record, with grades (entry 9) |
 
 Nothing here has been applied to the live database. Taking any of it is optional.
@@ -27,11 +27,23 @@ any of it. Merging or pushing the code does not apply it either: the repository 
 
 Newest first. Each entry is marked **CODE ONLY** or **DATABASE**.
 
-### 12. The transcript scan is switched on (28 Dec 2026): CODE ONLY, needs the EDGE FUNCTION `analyze-tor`, already deployed
+### 13. Subject Credits page and transcript review, improved (1 Jan 2027): CODE ONLY
+- **What:** (a) "Upload a transcript" is now a button on the Subject Credits page for the picked student, with a three-step help text when nobody is picked. (b) A progress bar with a percentage and steps (preparing, sending, reading, checking earlier credits) while the transcript is read. (c) The review lines are a table: transcript subject, grade, units, counts for, credit, match, buttons, with a header, and larger text. (d) Student rows show credited subjects and units. (e) The "Counts for" picker is a search box; a pair already in the list is refused, and a second choice for an old code is flagged. (f) The creditable list has a search box, sortable columns and a "Used for N students" column. (g) A "How this list is used" help line. (h) The file step of "Upload a transcript" uses the same pieces as Grade upload: numbered File step, "Choose file" block, file cards with size and a trash button, and the same status bar with a percentage (this replaces the bar in (b)).
+- **Files:** shared/js/records/subjectcredits.js, shared/js/records/torscan.js, shared/css/torscan.css, shared/css/dashboard.css, tests/subjectcredits.test.mjs, tests/torscan.test.mjs.
+- **Database:** none. It only READS subject_credit (the "Used for" and credit counts). If the page may not read it, those parts are left out.
+- **Undo:** revert those files.
 
+### 12. The transcript scan is switched on (28 Dec 2026): CODE ONLY, needs the EDGE FUNCTION `analyze-tor` (deployed on 1 Jan 2027, see the correction)
+
+- **Correction (1 Jan 2027):** this entry first said `analyze-tor` was already deployed. It was not the current one. The live function was
+  version 1 (a single file, `{fileBase64, mimeType}`), and the page sends `{files: [...]}`, so every photo was refused with "Use a PDF, JPEG or
+  PNG file." On 1 Jan 2027 the current `analyze-tor` (`index.ts`, `geminicall.mjs`, `torjudge.mjs`) was deployed to the live project as
+  **version 2**, JWT check on. Tested live as the Dean on the Subject Credits tab with a made-up transcript: it read the lines and showed the
+  review step. Nothing was credited. **To undo:** deploy the version 1 files from git history (commit `8911e0c`); the page then only works with
+  CSV and Excel again.
 - **What:** `TOR_SCAN` is now `true`, so the Dean's upload button also takes photos and PDFs, read by Gemini. Replaces "switched off" in
   entries 3, 4 and 5.
-- **Why it was hidden:** only the switch. On 28 Dec 2026 the live `analyze-tor` answered, and refused a caller who was not signed in.
+- **Why it was hidden:** only the switch. On 28 Dec 2026 the live `analyze-tor` answered, and refused a caller who was not signed in. That proved the function existed, not that it was the current version.
 - **Privacy:** section 3 of the privacy notice now has a draft about transcripts. **The school still has to approve it**, and agree that
   transcripts may go to Google.
 - **Files:** `shared/js/app/config.js`, `features/auth/html/privacynotice.html`, `tests/torscan.test.mjs`; comments in `credits.js` and

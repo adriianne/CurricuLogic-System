@@ -171,7 +171,8 @@ describe('the Registrar card', () => {
         b.fire('click', el('revoke-yes')); await tick(); await tick(); await tick();
         assert.ok(api.state.credits[0].revoked_at);
         assert.equal(reloaded, 1);
-        assert.match(b.innerHTML, /Revoked/);
+        assert.ok(!b.innerHTML.includes('cr-revoked'));                                     // a revoked credit is no longer listed
+        assert.match(b.innerHTML, /No subject has been credited/);
         assert.match(b.innerHTML, /no longer counts as passed/);
     });
 

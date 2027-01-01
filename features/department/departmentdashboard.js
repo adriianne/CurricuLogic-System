@@ -6538,7 +6538,8 @@ async function fetchStudentById(id) {
 }
 
 /* ---- the tabs on a student's page ---- */
-const STU_PANELS = { grades: 'panel-grades', allow: 'panel-allow', credits: 'detail-credit-card' };
+const STU_PANELS = { grades: 'panel-grades', allow: 'panel-allow', credits: 'detail-credit-card', prospectus: 'panel-prospectus' };
+let STU_VIEW = null;      // the student on the page, with the grades read for them: { s, records, seq }
 function selectStudentTab(name) {
     for (const [key, panelId] of Object.entries(STU_PANELS)) {
         const on = key === name;
@@ -6546,6 +6547,7 @@ function selectStudentTab(name) {
         const btn = $('tab-' + key);
         if (btn) { btn.setAttribute('aria-selected', on ? 'true' : 'false'); btn.tabIndex = on ? 0 : -1; }
     }
+    if (name === 'prospectus' && STU_VIEW) renderStudentProspectus(STU_VIEW.s, STU_VIEW.records, STU_VIEW.seq);
 }
 $('detail-tabs')?.addEventListener('click', (e) => {
     const t = e.target.closest('[data-stu-tab]');
@@ -6977,6 +6979,8 @@ async function loadStudentRecord(s, seq) {
 async function renderStudentProgress(s, records, seq) {
     const body = $('detail-progress-body');
     if (!body || seq !== DETAIL_SEQ) return;
+    STU_VIEW = { s, records, seq };
+    if ($('tab-prospectus')?.getAttribute('aria-selected') === 'true') renderStudentProspectus(s, records, seq);
 
     let total = 0;
     let curriculum = '';
@@ -7012,6 +7016,47 @@ async function renderStudentProgress(s, records, seq) {
     if (bar) requestAnimationFrame(() => { bar.style.width = `${p.percent}%`; });
 }
 
+
+/* The student's whole curriculum by year and semester, with the status and the grade beside each subject: the same grid the Registrar
+   and the student see (shared/js/curriculum/prospectusgrid.js). Drawn when the tab is opened, so the other tabs stay quick. */
+const PROSPECTUS_KB = new Map();
+async function renderStudentProspectus(s, records, seq) {
+    const body = $('detail-prospectus-body'), note = $('detail-prospectus-note');
+    if (!body || seq !== DETAIL_SEQ) return;
+    if (note) note.textContent = '';
+    const say = (icon, h, p) => { body.innerHTML = `<div class="empty"><i class="fa-solid ${icon}" aria-hidden="true"></i><h3>${escapeHtml(h)}</h3><p>${escapeHtml(p)}</p></div>`; };
+    if (PREVIEW || !supabase) return say('fa-eye-slash', 'Not shown in preview', 'The prospectus reads the live curriculum.');
+    const E = window.CurricuLogicEngine, PG = window.ProspectusGrid;
+    if (!E || !PG) return say('fa-triangle-exclamation', 'Could not draw the prospectus', 'A script did not load.');
+    const pid = s.prospectus_id;
+    if (!pid) return say('fa-triangle-exclamation', 'No curriculum assigned', 'This student is not linked to a curriculum version yet.');
+    say('fa-spinner fa-spin', 'Loading', 'Reading the curriculum.');
+
+    if (!PROSPECTUS_KB.has(pid)) {
+        const [subs, rules] = await Promise.all([
+            supabase.from('subject').select('id, code, title, units, lec_units, lab_units, year_level, term, is_elective, elective_type, category, is_active').eq('prospectus_id', pid),
+            supabase.from('prerequisite').select('subject_id, prerequisite_subject_id, requirement_type, rule_type, rule_group, threshold_value'),
+        ]);
+        if (subs.error || rules.error) return say('fa-triangle-exclamation', 'Could not load the curriculum', (subs.error ?? rules.error).message);
+        PROSPECTUS_KB.set(pid, { subjects: subs.data ?? [], rules: rules.data ?? [], offerings: [] });
+    }
+    const kb = PROSPECTUS_KB.get(pid);
+    if (!kb.subjects.length) return say('fa-diagram-project', 'Curriculum not yet encoded', 'This curriculum version has no subjects.');
+    const unlocks = await window.Unlocks?.load(supabase, s.id, await window.CurriculogicTerm?.load()) ?? [];
+    if (seq !== DETAIL_SEQ) return;
+
+    const result = E.assess({ id: s.id, year_level: s.year_level }, records, kb, { respectOfferings: false, unlocked: unlocks.map(u => u.subject_id) });
+    if (note && result) note.textContent = `${result.completed.length} passed · ${result.inProgress.length} taking · ${result.locked.length} locked`;
+    const map = new Map();
+    const credited = new Set(records.filter(r => r.record_source === 'credited' && r.status === 'PASSED').map(r => r.subject_id));
+    for (const x of result?.completed ?? []) map.set(x.id, { state: 'passed', credited: credited.has(x.id), detail: credited.has(x.id) ? 'Credited from another school or programme. It counts as passed.' : 'Passed' });
+    for (const x of result?.inProgress ?? []) map.set(x.id, { state: 'enrolled', detail: 'Currently enrolled' });
+    for (const e of result?.eligible ?? []) map.set(e.subject.id, { state: e.retake ? 'retake' : 'eligible', detail: e.retake ? 'Previously failed. Eligible to retake.' : 'All requirements met.' });
+    for (const l of result?.locked ?? []) map.set(l.subject.id, { state: 'blocked', detail: l.unmet.map(u => u.detail).join(' ') });
+    const RG = window.CurriculogicRecordGrades;
+    const statuses = RG ? RG.attach(map, records) : map;
+    await PG.render(supabase, pid, body, statuses, null, null);        // no print details: the Registrar prints the audit
+}
 
 /* section demand
    How many students chose each section (db/076_section_demand.sql), so the Department can open

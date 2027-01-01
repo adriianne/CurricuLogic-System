@@ -137,9 +137,9 @@ describe('the review', () => {
         fire: (type, ts, i, extra = {}) => { const e = { dataset: { ts, i: i == null ? undefined : String(i) }, ...extra }; e.closest = () => e; on[type]({ target: e }); } }; }
     const pdf = { name: 'tor.pdf', arrayBuffer: async () => Uint8Array.from('%PDF-1.4', c => c.charCodeAt(0)).buffer };
 
-    async function open({ lines, suggest = async () => [], save, tor = {} }) {
+    async function open({ lines, suggest = async () => [], save, tor = {}, subs = subjects }) {
         const h = host(); const saved = []; let closed = 0;
-        const ui = T.mount({ host: h, subjects: () => subjects, student: () => ({ first_name: 'Ana', last_name: 'Cruz' }), suggest,
+        const ui = T.mount({ host: h, subjects: () => subs, student: () => ({ first_name: 'Ana', last_name: 'Cruz' }), suggest,
             readTor: async (b) => { assert.equal(b.files[0].mimeType, 'application/pdf'); return { school: 'Test College', studentName: 'Ana Cruz', scale: 'one_is_highest', lines, ...tor }; },
             save: save ?? (async (x) => { saved.push(x); }), onClose: () => { closed++; } });
         h.fire('change', 'files', null, { files: [pdf] }); await tick();
@@ -161,7 +161,7 @@ describe('the review', () => {
         assert.doesNotMatch(h.innerHTML, /data-ts="approve"/);
         h.fire('click', 'approve-all'); assert.equal(ui.state.rows[0].decision, null);
         h.fire('click', 'open', 0); assert.match(h.innerHTML, /data-ts="approve"/); assert.match(h.innerHTML, /general knowledge/);
-        h.fire('click', 'approve', 0); assert.equal(ui.state.rows[0].decision, 'approved');
+        h.fire('click', 'approve', 0); h.fire('click', 'approve', 0); assert.equal(ui.state.rows[0].decision, 'approved');     // the second click answers "Are you sure?"
     });
     test('changing a line takes its approval back', async () => {
         const { h, ui } = await open({ lines: [line()] });
@@ -183,7 +183,7 @@ describe('the review', () => {
     });
     test('an approved doubtful line still says so when it is closed', async () => {
         const { h } = await open({ lines: [line({ coverage: 'partly' })] });
-        h.fire('click', 'open', 0); h.fire('click', 'approve', 0);
+        h.fire('click', 'open', 0); h.fire('click', 'approve', 0); h.fire('click', 'approve', 0);
         assert.match(h.innerHTML, /<\/i> Approved/);
     });
     test('a failed save keeps the decisions', async () => {
@@ -196,6 +196,159 @@ describe('the review', () => {
         const { h } = await open({ lines: [line({ title: x, code: x, about: x, both: [x], missing: [x], taken: x })], tor: { school: x, studentName: x, leftOut: [x] } });
         h.fire('click', 'open', 0);
         assert.doesNotMatch(h.innerHTML, /<img src=x/);
+    });
+
+    test('an unsure line asks "Are you sure?" first; Yes approves, Not yet leaves it, a sure line does not ask', async () => {
+        const { h, ui } = await open({ lines: [line({ coverage: 'partly' }), line({ title: 'College Algebra', code: 'MA 1', countsFor: 'MA 101', coverage: 'same' })] });
+        h.fire('click', 'open', 0); h.fire('click', 'approve', 0);
+        assert.equal(ui.state.rows[0].decision, null); assert.match(h.innerHTML, /Are you sure\?/); assert.match(h.innerHTML, /data-ts="unsure"/);
+        h.fire('click', 'unsure', 0); assert.doesNotMatch(h.innerHTML, /Are you sure\?/); assert.equal(ui.state.rows[0].decision, null);
+        h.fire('click', 'approve', 0); h.fire('click', 'approve', 0); assert.equal(ui.state.rows[0].decision, 'approved'); assert.doesNotMatch(h.innerHTML, /Are you sure\?/);
+        h.fire('click', 'approve', 1); assert.equal(ui.state.rows[1].decision, 'approved');          // a strong match needs no second yes
+    });
+    test('rejecting or changing a line while it is being asked clears the question', async () => {
+        const { h, ui } = await open({ lines: [line({ coverage: 'partly' })] });
+        h.fire('click', 'open', 0); h.fire('click', 'approve', 0); h.fire('click', 'reject', 0);
+        assert.doesNotMatch(h.innerHTML, /Are you sure\?/); assert.equal(ui.state.rows[0].decision, 'rejected');
+        h.fire('click', 'reject', 0); h.fire('click', 'approve', 0); h.fire('change', 'units', 0, { value: '4' }); assert.equal(!!ui.state.rows[0].asking, false);
+    });
+
+    describe('By prospectus', () => {
+        const curriculum = [
+            { id: 1, code: 'CS 101', title: 'Introduction to Computing', units: 3, year_level: 1, term: 1 },
+            { id: 2, code: 'CS 102', title: 'Computer Programming 1', units: 3, year_level: 1, term: 1 },
+            { id: 3, code: 'MA 101', title: 'College Algebra', units: 3, year_level: 1, term: 2 },
+            { id: 4, code: 'CS 201', title: 'Data Structures', units: 3, year_level: 2, term: 1 },
+            { id: 5, code: 'EL 1', title: 'IT Elective 1', units: 3, year_level: null, term: null },
+        ];
+        const lines = [line(), line({ code: '', title: 'College Algebra', countsFor: 'MA 101', grade: '2.5' }), line({ code: 'X 1', title: 'Basket Weaving', countsFor: '', grade: '1.5' })];
+
+        test('the list by decision stays the first view, and the switch names both', async () => {
+            const { h } = await open({ lines, subs: curriculum });
+            assert.match(h.innerHTML, /By decision/); assert.match(h.innerHTML, /By prospectus/);
+            assert.match(h.innerHTML, /data-ts="view-decision" aria-pressed="true"/); assert.doesNotMatch(h.innerHTML, /class="ts-pr /);
+        });
+        test('the curriculum is laid out by year and semester, each subject with its line and grade', async () => {
+            const { h } = await open({ lines, subs: curriculum });
+            h.fire('click', 'view-prospectus');
+            const html = h.innerHTML;
+            for (const re of [/I — First Year/, /II — Second Year/, /1st Semester/, /2nd Semester/, /Elective courses/, /data-label="Grade"><b>1\.75<\/b>/, /data-label="Grade"><b>2\.5<\/b>/]) assert.match(html, re);
+            assert.match(html, /<b>2<\/b> of <b>5 subjects<\/b>/);
+            assert.match(html, /1 line of the transcript belongs to no subject/);
+            assert.match(html, /Data Structures<\/b>[\s\S]*?Nothing on this transcript counts for it/);
+            assert.doesNotMatch(html, /Basket Weaving/);                              // a line with no subject is only on the list by decision
+            h.fire('click', 'view-decision'); assert.match(h.innerHTML, /Basket Weaving/);
+        });
+        test('the plan counts what matched, in the order of the prospectus', () => {
+            const rows = T.assessAll(T.startRows(lines, lines.map(() => []), curriculum), { subjects: curriculum, scale: 'one_is_highest' });
+            const p = T.prospectusPlan(curriculum, rows);
+            assert.deepEqual(p.years.map((y) => [y.year, y.semesters.map((s) => s.items.length)]), [[1, [2, 1]], [2, [1]]]);
+            assert.deepEqual([p.total, p.matched, p.approved, p.elsewhere], [5, 2, 0, 1]);
+            assert.deepEqual(p.years[0].semesters[0].items.map((x) => [x.subject.code, x.state]), [['CS 101', 'can'], ['CS 102', 'none']]);
+            assert.deepEqual(p.electives.map((g) => g.items.length), [1]);
+        });
+        test('approving and rejecting work from here, and the totals follow', async () => {
+            const { h, ui } = await open({ lines, subs: curriculum });
+            h.fire('click', 'view-prospectus'); h.fire('click', 'approve', 0); h.fire('click', 'reject', 1);
+            assert.deepEqual(ui.state.rows.map((r) => r.decision).slice(0, 2), ['approved', 'rejected']);
+            assert.match(h.innerHTML, /<b>1<\/b> approved \(3 units\)/); assert.match(h.innerHTML, /ts-chip approved">Approved/); assert.match(h.innerHTML, /ts-chip rejected">Rejected/);
+            assert.equal(ui.state.view, 'prospectus');
+        });
+        test('a doubtful line has Review, not Approve, and Review opens it in the list', async () => {
+            const { h, ui } = await open({ lines: [line({ coverage: 'partly' })], subs: curriculum });
+            h.fire('click', 'view-prospectus');
+            assert.match(h.innerHTML, /data-ts="review"/); assert.doesNotMatch(h.innerHTML, /data-ts="approve"/);
+            h.fire('click', 'review', 0);
+            assert.equal(ui.state.view, 'decision'); assert.equal(ui.state.rows[0].open, true); assert.match(h.innerHTML, /general knowledge/);
+        });
+        test('a year with nothing matched is folded away until it is opened', async () => {
+            const { h } = await open({ lines, subs: curriculum });
+            h.fire('click', 'view-prospectus');
+            const opened = () => (h.innerHTML.match(/class="ts-group ts-year" open/g) ?? []).length;
+            assert.equal(opened(), 1); h.fire('click', 'year', 2); assert.equal(opened(), 2);
+        });
+        test('with nothing left to take, it says so instead of showing an empty list', async () => {
+            const { h } = await open({ lines: [line()], subs: [] });
+            h.fire('click', 'view-prospectus'); assert.match(h.innerHTML, /nothing left to line up/);
+        });
+        test('the screen and its styles are in place', () => {
+            assert.match(read('features/department/departmentdashboard.html'), /subjectgroups\.js[\s\S]*torscan\.js/);      // the grouping is loaded first
+            for (const c of ['.ts-views', '.ts-pr', '.ts-chip', '.ts-sem']) assert.ok(read('shared/css/torscan.css').includes(c), c);
+        });
+    });
+});
+
+describe('upload progress and the table layout', () => {
+    const mk = (readTor, suggest = async () => []) => {
+        const h = { innerHTML: '', addEventListener(k, f) { this.on = { ...this.on, [k]: f }; }, contains: () => false, querySelector: () => null,
+            fire(type, ts, i, extra = {}) { const e = { dataset: { ts, i: i == null ? undefined : String(i) }, ...extra }; e.closest = () => e; this.on[type]({ target: e }); } };
+        T.mount({ host: h, subjects: () => subjects, student: () => ({ first_name: 'Ana', last_name: 'Cruz' }), suggest, save: async () => {}, onClose() {}, readTor });
+        return h;
+    };
+    const pdf = { name: 'tor.pdf', arrayBuffer: async () => Uint8Array.from('%PDF-1.4', (c) => c.charCodeAt(0)).buffer };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    test('while the transcript is read a progress bar is shown, with its steps, and it is gone afterwards', async () => {
+        let release; const gate = new Promise((r) => { release = r; });
+        const h = mk(async () => { await gate; return { school: 'S', studentName: 'Ana Cruz', scale: 'one_is_highest', lines: [line(), line({ title: 'College Algebra', code: 'MA 1', countsFor: 'MA 101' })] }; });
+        h.fire('change', 'files', null, { files: [pdf] }); await wait(10);
+        h.fire('click', 'read'); await wait(20);
+        assert.match(h.innerHTML, /role="progressbar"[^>]*aria-valuenow="\d+"/); assert.match(h.innerHTML, /Reading the transcript/);
+        const pct = Number(h.innerHTML.match(/aria-valuenow="(\d+)"/)[1]); assert.ok(pct > 0 && pct < 100, String(pct));
+        release(); await wait(40);
+        assert.doesNotMatch(h.innerHTML, /role="progressbar"/); assert.match(h.innerHTML, /data-ts="view-prospectus"/);
+    });
+    test('looking up earlier credits moves the bar line by line', async () => {
+        const seen = []; let h;
+        h = mk(async () => ({ school: 'S', studentName: '', scale: 'one_is_highest', lines: [line(), line({ title: 'College Algebra', code: 'MA 1', countsFor: 'MA 101' })] }),
+            async () => { seen.push(h.innerHTML.match(/Checking earlier credits[^<]*/)?.[0]); await wait(5); return []; });
+        h.fire('change', 'files', null, { files: [pdf] }); await wait(10); h.fire('click', 'read'); await wait(80);
+        assert.ok(seen.some((s) => /Checking earlier credits/.test(s ?? '')), JSON.stringify(seen));
+    });
+    test('each line is a table row: grade, units, credit and match in their own cells, with a header above the group', async () => {
+        const h = mk(async () => ({ school: 'S', studentName: '', scale: 'one_is_highest', lines: [line()] }));
+        h.fire('change', 'files', null, { files: [pdf] }); await wait(10); h.fire('click', 'read'); await wait(40);
+        for (const re of [/class="ts-thead"/, /Transcript subject/, /Counts for here/, /data-label="Grade"><b>1\.75<\/b>/, /data-label="Units">3</, /data-label="Credit and match"><span class="ts-cu on"/, /ts-level/]) assert.match(h.innerHTML, re);
+    });
+});
+
+describe('weak suggestions and credit value', () => {
+    const near = [{ subject_id: 3, code: 'MA 101', title: 'College Algebra', units: 3, score: 10, why: 'Similar title' }];
+    const loose = (x = {}) => line({ title: 'Algebra', code: 'AL 1', countsFor: '', coverage: 'unknown', ...x });
+
+    test('a line with no subject is given the most alike one, as a weak suggestion that needs a look', () => {
+        const [r] = judge([loose()], { matches: [near] });
+        assert.deepEqual([r.subjectId, r.suggested, r.group, r.level], ['3', true, 'check', 'weak']);
+        assert.match(r.why, /Only a suggestion/); assert.equal(r.decision, null);
+    });
+    test('without anything alike it stays with no subject, and a subject already used is not suggested twice', () => {
+        assert.equal(judge([loose()])[0].group, 'cannot');
+        const rows = judge([line({ title: 'Algebra for College', countsFor: 'MA 101' }), loose()], { matches: [[], near] });
+        assert.deepEqual(rows.map((r) => [r.subjectId, !!r.suggested]), [['3', false], ['', false]]);
+    });
+    test('a strong-looking suggestion is still weak, and choosing a subject by hand ends it', () => {
+        const [r] = judge([loose({ units: 3 })], { matches: [near], change: (x) => ({ ...x, coverage: 'same', aiSubjectId: 3 }) });
+        assert.equal(r.level, 'weak');
+        const [h] = judge([loose()], { matches: [near], change: (x) => ({ ...x, subjectId: '1', suggested: false }) });
+        assert.equal(h.suggested, false); assert.ok(!/Only a suggestion/.test(h.why));
+    });
+    test('credit value: the units of our subject for a pass, 0 for a fail, a rejection or no subject', () => {
+        assert.equal(T.creditUnits(one()), 3);
+        assert.equal(T.creditUnits(one({ grade: '5.00' })), 0);
+        assert.equal(T.creditUnits(one({ countsFor: '' })), 0);
+        assert.equal(T.creditUnits({ ...one(), decision: 'rejected' }), 0);
+    });
+    test('both views show it, and it follows a rejection', async () => {
+        const mk = async () => {
+            const h = { innerHTML: '', addEventListener(k, f) { this.on = { ...this.on, [k]: f }; }, contains: () => false, querySelector: () => null,
+                fire(type, ts, i, extra = {}) { const e = { dataset: { ts, i: i == null ? undefined : String(i) }, ...extra }; e.closest = () => e; this.on[type]({ target: e }); } };
+            T.mount({ host: h, subjects: () => subjects, student: () => ({ first_name: 'Ana', last_name: 'Cruz' }), suggest: async () => [], save: async () => {}, onClose() {},
+                readTor: async () => ({ school: 'S', studentName: 'Ana Cruz', scale: 'one_is_highest', lines: [line(), line({ title: 'Failed one', code: 'F 1', grade: '5.00', countsFor: 'CS 102' })] }) });
+            h.fire('change', 'files', null, { files: [{ name: 't.pdf', arrayBuffer: async () => Uint8Array.from('%PDF-1.4', (c) => c.charCodeAt(0)).buffer }] });
+            await new Promise((r) => setTimeout(r, 4)); h.fire('click', 'read'); await new Promise((r) => setTimeout(r, 8)); return h;
+        };
+        const h = await mk();
+        assert.match(h.innerHTML, /ts-cu on[^>]*>Credit 3</); assert.match(h.innerHTML, /ts-cu"[^>]*>Credit 0</);
+        h.fire('click', 'reject', 0); assert.doesNotMatch(h.innerHTML, /ts-cu on/);
     });
 });
 

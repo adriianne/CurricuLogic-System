@@ -2055,3 +2055,17 @@ html[data-theme="dark"] .pros-grid .pg-when.bad { color: #fca5a5; }
     .sched-under { margin-left: 1.5rem; }
     .sched-under.has-link::before { left: -0.9rem; width: 0.9rem; }
 }
+
+/* Prerequisite code: the subject's name shows on hover or keyboard focus, and on the first tap on a phone (the second tap goes to it). */
+.pg-tip { position: fixed; z-index: 2000; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #0F172A; color: #fff; font: 500 12px/1.4 system-ui, sans-serif; box-shadow: 0 6px 18px rgba(15, 23, 42, .25); pointer-events: none; }
+html[data-theme="dark"] .pg-tip { background: #e5e7eb; color: #0f172a; }
+.pros-grid .pg-pre .lk:focus-visible { outline: 2px solid var(--accent, #4F46E5); outline-offset: 2px; border-radius: 3px; }
+@media (hover: none) { .pros-grid .pg-pre .lk { padding: 6px 2px; } }
+
+/* Taken (passed or credited), taking now, and not taken yet: a coloured edge on the row, and "Not taken yet" in words. */
+.pros-grid tr.is-passed { box-shadow: inset 3px 0 0 #10b981; }
+.pros-grid tr.is-credited { box-shadow: inset 3px 0 0 #0d9488; }
+.pros-grid tr.is-enrolled { box-shadow: inset 3px 0 0 #4f46e5; }
+.pros-grid tr.is-retake, .pros-grid tr.is-failed { box-shadow: inset 3px 0 0 #f59e0b; }
+.pros-grid tr.is-eligible > td.pg-code, .pros-grid tr.is-blocked > td.pg-code { color: var(--ink-3, #64748B); }
+.pros-grid .pg-st .pg-nt { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-3, #64748B); }

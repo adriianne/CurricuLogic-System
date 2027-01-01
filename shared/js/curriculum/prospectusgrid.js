@@ -168,7 +168,8 @@ function buildFromOffline(offline) {
             }
         } else {
             rules.get(p.subject_id).push({
-                code: byId.get(p.prerequisite_subject_id)?.code ?? null
+                code: byId.get(p.prerequisite_subject_id)?.code ?? null,
+                title: byId.get(p.prerequisite_subject_id)?.title ?? ''
             });
         }
     }
@@ -207,7 +208,9 @@ function statusCell(subject) {
     const [cls, label] = st.credited && st.state === 'passed' ? ['ok', 'Credited'] : (CHIP[st.state] ?? ['', st.state]);
     const why = st.detail ? ` title="${esc(st.detail)}"` : '';
 
-    return `<td class="pg-st"><span class="pg-chip ${cls}"${why}>${label}</span></td>`;
+    // Not taken yet (can take, locked, retake): said in words too, so taken and not taken are told apart without the colour.
+    const notTaken = ['eligible', 'blocked', 'retake'].includes(st.state) ? '<small class="pg-nt">Not taken yet</small>' : '';
+    return `<td class="pg-st"><span class="pg-chip ${cls}"${why}>${label}</span>${notTaken}</td>`;
 }
 
 /* The Grade column. Present only when the page supplies grades (statuses.showGrade),
@@ -256,7 +259,10 @@ function preCell(subject, rules) {
         if (r.mark)  return `<span class="pg-mark">${r.mark}</span>`;
         if (r.label) return `<span class="pg-standing">${esc(r.label)}</span>`;
         if (!r.code) return '<span class="no">?</span>';   // dangling rule
-        return `<span class="lk" data-jump="${esc(r.code)}">${esc(r.code)}</span>`;
+        // Hover or focus shows the subject's name; on a phone the first tap shows it and the second tap goes to the subject.
+        return r.title
+            ? `<span class="lk" tabindex="0" role="link" data-jump="${esc(r.code)}" data-name="${esc(r.title)}" aria-label="${esc(r.code)}, ${esc(r.title)}">${esc(r.code)}</span>`
+            : `<span class="lk" tabindex="0" role="link" data-jump="${esc(r.code)}">${esc(r.code)}</span>`;
     }).join(', ');
 }
 
@@ -267,7 +273,7 @@ function panel(label, rows, rules, showSplit) {
         const lec = Number(s.lec_units ?? 0);
         const lab = Number(s.lab_units ?? 0);
         const st = STATUS?.get(s.id);
-        const cls = [s.is_elective ? 'pg-slot' : '', st ? 'is-' + st.state : ''].join(' ').trim();
+        const cls = [s.is_elective ? 'pg-slot' : '', st ? 'is-' + st.state : '', st?.credited && st.state === 'passed' ? 'is-credited' : ''].join(' ').trim();
 
         // A placeholder elective slot (a real subject has not been chosen
         // yet) gets a clear instruction instead of a blank or generic
@@ -586,6 +592,28 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
     MOUNT.querySelector('[data-print-curriculum]')
         ?.addEventListener('click', () => printCurriculum({ subjects, rules }, withGrades(print, subjects, statuses)));
 
+    /* The name of a prerequisite floats above the page, so the table's own scrolling cannot cut it off. */
+    let TIP = null;
+    const hideTip = () => { TIP?.remove(); TIP = null; MOUNT.querySelectorAll('.lk.tip').forEach((x) => x.classList.remove('tip')); };
+    const showTip = (lk) => {
+        hideTip();
+        TIP = document.createElement('div'); TIP.className = 'pg-tip'; TIP.setAttribute('role', 'tooltip'); TIP.textContent = lk.dataset.name;
+        document.body.appendChild(TIP);
+        const r = lk.getBoundingClientRect(), w = TIP.offsetWidth, h = TIP.offsetHeight;
+        TIP.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+        TIP.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + 'px';
+    };
+    MOUNT.addEventListener('mouseover', (e) => { const lk = e.target.closest?.('.lk[data-name]'); if (lk) showTip(lk); });
+    MOUNT.addEventListener('mouseout', (e) => { if (e.target.closest?.('.lk[data-name]') && !MOUNT.querySelector('.lk.tip')) hideTip(); });
+    MOUNT.addEventListener('focusin', (e) => { const lk = e.target.closest?.('.lk[data-name]'); if (lk) showTip(lk); });
+    MOUNT.addEventListener('focusout', () => { if (!MOUNT.querySelector('.lk.tip')) hideTip(); });
+    window.addEventListener('scroll', hideTip, { passive: true, capture: true });
+
+    MOUNT.addEventListener('keydown', (e) => {
+        const lk = e.target.closest?.('.lk[data-jump]');
+        if (lk && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); lk.click(); }
+    });
+
     MOUNT.addEventListener('click', (e) => {
         const tab = e.target.closest('.pg-tab');
         if (tab) return show(Number(tab.dataset.year));
@@ -600,7 +628,12 @@ async function render(supabase, prospectusId, mountEl, statuses = null, offline 
         }
 
         const lk = e.target.closest('[data-jump]');
-        if (lk) return jump(lk.dataset.jump);
+        if (!lk) hideTip();
+        if (lk) {
+            if (lk.dataset.name && !lk.classList.contains('tip') && window.matchMedia?.('(hover: none)').matches) { showTip(lk); lk.classList.add('tip'); return; }
+            hideTip();
+            return jump(lk.dataset.jump);
+        }
 
         const catLink = e.target.closest('[data-jump-catalogue]');
         if (catLink) {

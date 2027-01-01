@@ -1,20 +1,10 @@
 /* torscan.css -- "Scan a transcript" on the Dean's crediting panel (shared/js/records/torscan.js). Colours are see-through tints of the
    status colours, so both themes work. */
-.ts { --ts-ok: #0f8a5f; --ts-warn: #b45309; --ts-bad: #b91c1c; }
+.ts { --ts-ok: #0f8a5f; --ts-warn: #b45309; --ts-bad: #b91c1c;
+    --ts-cols: minmax(170px, 1.3fr) 60px 48px minmax(170px, 1.3fr) 128px 190px;          /* transcript subject | grade | units | counts for | credit + match | buttons */
+    --ts-pr-cols: minmax(160px, 1.2fr) minmax(160px, 1.2fr) 60px 48px 84px 180px; }            /* curriculum subject | transcript line | grade | units | credit | status */
 html[data-theme="dark"] .ts { --ts-ok: #6ee7b7; --ts-warn: #fcd34d; --ts-bad: #fca5a5; }
 .ts-lead { margin: 0; line-height: 1.5; }
-.ts-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 16px; border: 2px dashed var(--indigo); border-radius: 14px; background: rgba(79, 70, 229, 0.06); text-align: center; cursor: pointer; }
-.ts-drop > i { font-size: 1.6rem; color: var(--indigo); margin-bottom: 4px; }
-.ts-drop span { font-size: 0.85rem; color: var(--slate); }
-.ts-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.ts-drop:hover, .ts-drop:focus-within { background: rgba(79, 70, 229, 0.12); outline: 2px solid rgba(79, 70, 229, 0.45); outline-offset: 2px; }
-.ts-drop.is-busy { opacity: 0.6; }
-.ts-files { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.ts-files li { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
-.ts-files img { width: 44px; height: 56px; object-fit: cover; border-radius: 6px; }
-.ts-files li > i { width: 44px; text-align: center; font-size: 1.5rem; color: var(--slate); }
-.ts-files span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
-.ts-busy { margin: 0; font-weight: 600; }
 .ts-alert { display: flex; gap: 10px; align-items: baseline; margin: 0; padding: 10px 14px; border: 1px solid var(--ts-warn); border-radius: 10px; background: rgba(245, 158, 11, 0.09); line-height: 1.5; }
 .ts-alert > i { color: var(--ts-warn); }
 
@@ -32,9 +22,36 @@ html[data-theme="dark"] .ts { --ts-ok: #6ee7b7; --ts-warn: #fcd34d; --ts-bad: #f
 .ts-card.rejected { border-left-color: var(--ts-bad); }
 .ts-card.rejected .ts-old, .ts-card.rejected .ts-new { opacity: 0.55; }
 .ts-card.syllabus { border-left-color: var(--ts-warn); }
-.ts-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 12px 14px; }
+.ts-row { display: grid; grid-template-columns: var(--ts-cols); gap: 6px 14px; align-items: center; padding: 14px 14px; font-size: 1rem; }
 .ts-old, .ts-new { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; overflow-wrap: anywhere; }
-.ts-old .dim, .ts-new .dim { font-size: 0.84rem; }
+.ts-old b, .ts-new b { font-size: 1rem; font-weight: 600; }
+.ts-old .dim, .ts-new .dim { font-size: 0.9rem; }
+.ts-thead { display: grid; grid-template-columns: var(--ts-cols); gap: 6px 14px; padding: 9px 14px 9px 18px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--slate); border-top: 1px solid var(--line); background: rgba(100, 116, 139, 0.04); }
+.ts-cell { font-size: 1rem; text-align: center; font-variant-numeric: tabular-nums; }
+.ts-cell b { font-size: 1.05rem; }
+.ts-cell[data-label]::before { display: none; }
+.ts-cm { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; }
+/* The table is never squeezed below a readable width: a narrow screen scrolls it sideways instead of letting titles overlap. */
+@media (min-width: 901px) {
+    .ts-group:not(.ts-year) { overflow-x: auto; }
+    .ts-group:not(.ts-year) > .ts-thead, .ts-group:not(.ts-year) > .ts-list { min-width: 800px; }
+    .ts-xscroll { overflow-x: auto; }
+    .ts-xin { min-width: 780px; }
+}
+/* Laptop widths: the table keeps its columns, and the buttons of each line move to a second row under it. */
+@media (min-width: 901px) and (max-width: 1300px) {
+    .ts { --ts-cols: minmax(150px, 1.3fr) 60px 48px minmax(150px, 1.3fr) 128px; }
+    .ts-thead span:nth-child(6) { display: none; }
+    .ts-row > .ts-act { grid-column: 1 / -1; align-items: flex-start; flex-direction: row; flex-wrap: wrap; padding-top: 4px; }
+    .ts-row > .ts-act .ts-buttons { justify-content: flex-start; }
+    .ts-group:not(.ts-year) > .ts-thead, .ts-group:not(.ts-year) > .ts-list { min-width: 0; }
+    .ts-xin { min-width: 0; }
+    .ts { --ts-pr-cols: minmax(140px, 1.2fr) minmax(140px, 1.2fr) 60px 48px 84px; }
+    .ts-pr-cols span:nth-child(6) { display: none; }
+    .ts-pr > .ts-pr-act { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .ts-pr-act .ts-buttons { justify-content: flex-start; }
+}
+.ts-pr .ts-cell { align-self: center; }
 .ts-old .dim b { color: var(--ink); }
 html[data-theme="dark"] .ts-old .dim b { color: inherit; }
 .ts-arrow { color: var(--slate); }
@@ -78,11 +95,73 @@ html[data-theme="dark"] .ts a.btn-small:hover { background: rgba(148, 163, 184, 
 .ts-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08); }
 html[data-theme="dark"] .ts-bar { background: #15171c; }
 
+/* "By prospectus": the curriculum by year and semester, with the transcript line that counts for each subject. */
+.ts-views { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ts-views button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px; font: inherit; font-size: 0.88rem; font-weight: 600; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.ts-views button + button { border-left: 1px solid var(--line); }
+.ts-views button:hover { background: rgba(79, 70, 229, 0.08); }
+.ts-views button[aria-pressed="true"] { background: var(--indigo); color: #fff; }
+.ts-pr-sum { margin: 0; line-height: 1.5; }
+.ts-pr-cols { display: grid; grid-template-columns: var(--ts-pr-cols); gap: 14px; padding: 0 18px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--slate); }
+.ts-pr-cols span:nth-child(n+3):nth-child(-n+5), .ts-thead span:nth-child(n+2):nth-child(-n+3) { text-align: center; }
+.ts-year > summary .cr-count { margin-left: 2px; }
+.ts-sem h5 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; padding: 10px 14px; font-size: 0.9rem; border-top: 1px solid var(--line); background: rgba(100, 116, 139, 0.04); }
+.ts-sem h5 .dim { font-size: 0.8rem; font-weight: 400; }
+.ts-pr { display: grid; grid-template-columns: var(--ts-pr-cols); gap: 6px 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); border-left: 4px solid transparent; }
+.ts-pr-subject, .ts-pr-line { display: flex; flex-direction: column; gap: 2px; line-height: 1.4; overflow-wrap: anywhere; }
+.ts-pr .dim { font-size: 0.9rem; }
+.ts-pr-subject b, .ts-pr-line b { font-size: 1rem; }
+.ts-pr-line .dim b { color: var(--ink); }
+html[data-theme="dark"] .ts-pr-line .dim b { color: inherit; }
+.ts-pr-act { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ts-pr.none { color: var(--slate); }
+.ts-pr.none .ts-pr-subject b { font-weight: 500; }
+.ts-pr.approved { border-left-color: var(--ts-ok); background: rgba(16, 185, 129, 0.07); }
+.ts-pr.can { border-left-color: var(--ts-ok); }
+.ts-pr.check, .ts-pr.syllabus { border-left-color: var(--ts-warn); }
+.ts-pr.rejected { border-left-color: var(--ts-bad); }
+.ts-pr.rejected .ts-pr-line { opacity: 0.55; }
+.ts-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; background: rgba(100, 116, 139, 0.13); color: var(--slate); }
+.ts-chip.approved, .ts-chip.can { background: rgba(16, 185, 129, 0.14); color: var(--ts-ok); }
+.ts-chip.check, .ts-chip.syllabus { background: rgba(245, 158, 11, 0.16); color: var(--ts-warn); }
+.ts-chip.rejected { background: rgba(239, 68, 68, 0.13); color: var(--ts-bad); }
+
 @media (max-width: 900px) {
-    .ts-row { grid-template-columns: 1fr; }
-    .ts-arrow { transform: rotate(90deg); justify-self: start; }
+    .ts-views { align-self: stretch; } .ts-views button { flex: 1; justify-content: center; }
+    .ts-pr-cols { display: none; }
+    .ts-pr-line { padding-top: 6px; border-top: 1px dashed var(--line); }
+    .ts-pr-line::before { content: "On the transcript"; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--slate); }
+    .ts-pr { grid-template-columns: 1fr; }
+    .ts-pr-act { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .ts-pr-act .ts-buttons { justify-content: flex-start; } .ts-pr-act .ts-buttons button { min-height: 44px; }
+    .ts-thead { display: none; }
+    .ts-row, .ts-pr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ts-row > .ts-old, .ts-row > .ts-new, .ts-row > .ts-act, .ts-row > .ts-cm, .ts-pr > .ts-pr-subject, .ts-pr > .ts-pr-line, .ts-pr > .ts-pr-act, .ts-pr > .ts-sure { grid-column: 1 / -1; }
+    .ts-cell { text-align: left; }
+    .ts-cell[data-label]::before { display: block; content: attr(data-label); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--slate); }
     .ts-act { flex-direction: column; align-items: stretch; }
     .ts-buttons { justify-content: flex-start; } .ts-buttons button { flex: 1; min-height: 44px; }
     .ts-compare { grid-template-columns: 1fr; }
     .ts-hint { flex-basis: 100%; }
 }
+
+/* Credit value of a line (item 8): 0 is muted, above 0 is green. */
+.ts-cu { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; background: rgba(100, 116, 139, 0.13); color: var(--slate); }
+.ts-cu.on { background: rgba(16, 185, 129, 0.14); color: var(--ts-ok); }
+
+/* "Are you sure?" after Approve on a line that was not sure (item 9). */
+.ts-sure { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 0; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--ts-warn); background: rgba(245, 158, 11, 0.1); line-height: 1.45; }
+.ts-sure > span:first-of-type { flex: 1 1 260px; }
+.ts-sure .ts-buttons { display: flex; gap: 8px; }
+.ts-card > .ts-sure { margin: 0 14px 12px; }
+
+/* The file step reuses the Grade upload pieces (upload-pick-block, gu-file, gu-status); only small fixes live here. */
+.ts-pick { position: relative; margin-top: 4px; }
+.ts .ts-pick input[type="file"] { display: block; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ts-pick.is-busy { opacity: 0.55; pointer-events: none; }
+.ts-thumb { width: 36px; height: 46px; object-fit: cover; border-radius: 5px; }
+.ts-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.ts-actions .gu-check { width: auto; margin: 0; } .ts-actions .ts-cancel { width: auto; min-height: 40px; }
+.ts-busy { margin: 0 0 12px; }
+.ts-busy .gu-status-fill { transition: width 0.45s ease; }
+@media (prefers-reduced-motion: reduce) { .ts-busy .gu-status-fill { transition: none; } }

@@ -36,3 +36,45 @@ test('the sample template reads back as three passing lines', async () => {
     assert.deepEqual(lines.map((l) => [l.code, l.state]), [['IT 101', 'pass'], ['ENG 101', 'pass'], ['PE 1', 'pass']]);
     assert.ok(lines.every((l) => l.ucCode === ''));
 });
+
+const subs = [
+    { id: 1, code: 'CC-COMPROG11', title: 'Computer Programming 1', curriculum: 'BSIT 2024' },
+    { id: 2, code: 'CC-INTCOM11', title: 'Introduction to Computing', curriculum: 'BSIT 2024' },
+    { id: 3, code: 'PE 101', title: 'Movement Competency Training', curriculum: 'BSIT 2024' },
+];
+const pair = (id, code, title, sid) => ({ id, old_code: code, old_title: title, subject_id: sid, subject: subs.find((s) => s.id === sid) });
+
+test('the subject search matches code or title, in any order of words, and lists the ones that start with them first', () => {
+    assert.deepEqual(P.findSubjects(subs, 'prog').map((s) => s.id), [1]);
+    assert.deepEqual(P.findSubjects(subs, 'computing intro').map((s) => s.id), [2]);
+    assert.deepEqual(P.findSubjects(subs, 'pe').map((s) => s.id), [3]);
+    assert.equal(P.findSubjects(subs, '').length, 3);
+    assert.equal(P.findSubjects(subs, 'zzz').length, 0);
+    assert.equal(P.findSubjects(subs, '', 2).length, 2);
+});
+
+test('a pair already in the list is caught, whatever the spacing or case of the old code', () => {
+    const pairs = [pair(1, 'IT 101', 'Intro', 2)];
+    assert.ok(P.checkPair(pairs, { oldCode: 'it101', subjectId: '2' }).same);
+    assert.equal(P.checkPair(pairs, { oldCode: 'IT 101', subjectId: '1' }).same, null);
+    assert.equal(P.checkPair(pairs, { oldCode: 'IT 101', subjectId: '1' }).other.length, 1);
+    assert.equal(P.checkPair(pairs, { oldCode: 'IT 101', subjectId: '2' }, 1).same, null);   // editing that very pair
+    assert.deepEqual(P.checkPair(pairs, { oldCode: '', subjectId: '2' }), { same: null, other: [] });
+});
+
+test('the list is narrowed by words and sorted by old subject, by what it counts for, or by use', () => {
+    const pairs = [pair(1, 'PE 1', 'Fitness', 3), pair(2, 'IT 101', 'Intro', 2), pair(3, 'IS 101', 'Programming', 1)];
+    const used = new Map([['PE1|3', 5], ['IT101|2', 1]]);
+    assert.deepEqual(P.shownPairs(pairs, used, '').map((p) => p.id), [3, 2, 1]);
+    assert.deepEqual(P.shownPairs(pairs, used, '', { key: 'for', dir: 1 }).map((p) => p.id), [3, 2, 1]);
+    assert.deepEqual(P.shownPairs(pairs, used, '', { key: 'used', dir: -1 }).map((p) => p.id), [1, 2, 3]);
+    assert.deepEqual(P.shownPairs(pairs, used, '', { key: 'old', dir: -1 }).map((p) => p.id), [1, 2, 3]);
+    assert.deepEqual(P.shownPairs(pairs, used, 'computer prog').map((p) => p.id), [3]);
+    assert.deepEqual(P.shownPairs(pairs, used, 'zzz'), []);
+});
+
+test('the page has the upload button, the help line, the search boxes and the used-for column', async () => {
+    const fs = await import('node:fs');
+    const js = fs.readFileSync(new URL('../shared/js/records/subjectcredits.js', import.meta.url), 'utf8');
+    for (const re of [/data-sc="scan"/, /Upload a transcript/, /How this list is used/, /data-sc="pairQ"/, /data-sc="subjectQ"/, /'Used for'/, /from\('subject_credit'\)/, /No credits yet/]) assert.match(js, re);
+});
