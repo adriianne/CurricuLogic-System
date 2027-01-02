@@ -113,19 +113,32 @@ function nextStep(B) {
     return 'Next: press Check the file. Nothing is credited until you confirm.';
 }
 
-/* The sample Excel file offered next to "Upload a transcript". The last column is left empty on purpose: the page then suggests the subject. */
+/* The sample Excel file offered next to "Upload a transcript". Units and Counts For are left empty on purpose: the page then takes the units of
+   the matched subject and suggests the subject. */
 const SAMPLE_ROWS = [
-    ['Code', 'Descriptive Title', 'Grade', 'Counts For'],
-    ['IT 101', 'Introduction to Computing', '1.75', ''],
-    ['ENG 101', 'Communication Skills', '2.00', ''],
-    ['PE 1', 'Physical Fitness', 'P', ''],
+    ['Code', 'Descriptive Title', 'Units', 'Grade', 'Counts For'],
+    ['IT 101', 'Introduction to Computing', '3', '1.75', ''],
+    ['ENG 101', 'Communication Skills', '', '2.00', ''],
+    ['PE 1', 'Physical Fitness', '2', 'P', ''],
 ];
+
+/* What each column of the file is for: shown under the file box, so nobody has to guess. */
+const FILE_HELP = `<details class="cr-help"><summary>What should the file look like?</summary>
+    <p class="cr-note">One line per subject, with a heading line on top. The page finds the columns by their headings and shows what it understood before anything is read.</p>
+    <ul class="cr-note">
+        <li><b>Code</b> (needed): the subject code at the other school.</li>
+        <li><b>Descriptive Title</b>: helps to find the matching subject. Without it, a code that is the same as ours is used.</li>
+        <li><b>Units</b>: optional. Left empty, the units of the matched subject are used.</li>
+        <li><b>Grade</b>: 1.00 to 3.00 passes; P, CRD or empty is credited without a number; 3.01 or more, F, INC, DRP and W are not credited.</li>
+        <li><b>Counts For</b>: optional. The code of our subject, when you already know it.</li>
+    </ul>
+    <p class="cr-note">A heading line such as "First Semester 2017-2018" is skipped. A code written twice is read once. The first sheet is read; choose another if the file has several.</p></details>`;
 
 function downloadSample() {
     const X = (typeof XLSX !== 'undefined' ? XLSX : null) ?? globalThis.XLSX;
     if (!X) return 'This page cannot make Excel files. Reload the page and try again.';
     const sheet = X.utils.aoa_to_sheet(SAMPLE_ROWS);
-    sheet['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 8 }, { wch: 14 }];
+    sheet['!cols'] = [{ wch: 14 }, { wch: 40 }, { wch: 8 }, { wch: 8 }, { wch: 14 }];
     const book = X.utils.book_new();
     X.utils.book_append_sheet(book, sheet, 'Transcript');
     X.writeFile(book, 'transcript-sample.xlsx');
@@ -173,35 +186,79 @@ function parseCsv(text) {
 }
 
 /* A table of cells (first row may be a header) into credit lines. Each line: { line, code, title, ucCode, gradeText, number, state, note }. */
-function readCreditTable(table) {
+/* Which column is which. `map` is what the person chose by hand (a column number, or -1 for none); it wins over the guess. */
+const SCHOOL_HEADING = /^(first|second|third|summer|mid|1st|2nd|3rd)\b.*\b(sem|semester|term|year)|^(sem|semester|term|school year|academic year|year)\b|^\d{4}\s*[-\/]\s*\d{2,4}/i;
+function columnMap(table, map = {}) {
     const rows = (table ?? []).map(r => (r ?? []).map(c => String(c ?? '')));
     const norm = (v) => squash(v).toLowerCase();
     const first = rows[0] ?? [];
     const looksHeader = first.some(c => /title|descriptive|description|grade|rating/.test(norm(c)))
         || (first.filter(c => /code|subject|course/.test(norm(c))).length >= 1 && !first.some(c => /^\d+([.,]\d+)?$/.test(squash(c))));
-    let col = { code: 0, title: 1, grade: 2, uc: -1 };
-    let start = 0;
+    let col = { code: 0, title: 1, grade: 2, units: -1, uc: -1 };
     if (looksHeader) {
-        const find = (re, skip) => first.findIndex((c, i) => !skip.includes(i) && re.test(norm(c)));
+        const find = (re, skip) => first.findIndex((c, i) => !skip.includes(i) && !/student|person|learner/.test(norm(c)) && re.test(norm(c)));
         const uc = find(/equivalent|counts?\s*for|credited as|uc code|our code|new code|curriculum code/, []);
-        const title = find(/title|descriptive|description|course name|subject name|^subject$|^course$/, [uc]);
-        const code = find(/code|number|course no|subject no|^no\.?$/, [uc, title]);
-        const grade = find(/grade|rating|final|mark|rate/, [uc, title, code]);
-        col = { code: code >= 0 ? code : 0, title: title >= 0 ? title : 1, grade, uc };
-        start = 1;
+        const units = find(/^(units?|credits?|credit units?|no\.? of units|unit load|cr\.?)$/, [uc]);
+        const title = find(/title|descriptive|description|course name|subject name|^subject$|^course$/, [uc, units]);
+        const code = find(/code|number|course no|subject no|^no\.?$/, [uc, title, units]);
+        const grade = find(/grade|rating|final|mark|rate/, [uc, title, code, units]);
+        col = { code: code >= 0 ? code : 0, title, grade, units, uc };     // no title column: the title stays empty (column 2 of a grade file is the student's name)
     }
-    const out = [];
+    for (const k of ['code', 'title', 'grade', 'units', 'uc']) if (Number.isInteger(map[k])) col[k] = map[k];
+    const width = Math.max(0, ...rows.map(r => r.length));
+    const names = Array.from({ length: width }, (_, i) => (looksHeader && squash(first[i]) ? squash(first[i]) : 'Column ' + (i + 1)));
+    return { rows, col, start: looksHeader ? 1 : 0, header: looksHeader, names };
+}
+
+function readCreditTable(table, map = {}) {
+    const { rows, col, start } = columnMap(table, map);
+    const out = [], seen = new Map();
     rows.slice(start).forEach((r, i) => {
         if (r.every(c => squash(c) === '')) return;
-        const code = squash(r[col.code]); const title = squash(r[col.title]);
+        const filled = r.filter(c => squash(c) !== '');
+        if (filled.length === 1 && SCHOOL_HEADING.test(squash(filled[0]))) return;        // "First Semester 2017-2018": a heading, not a subject
+        const code = squash(r[col.code]); const fileTitle = col.title >= 0 ? squash(r[col.title]) : '';
+        const noTitle = fileTitle === '' && col.title < 0;
+        const title = noTitle ? code : fileTitle;         // the code stands in, so a credit still has a title to keep
         const gradeText = col.grade >= 0 ? squash(r[col.grade]) : '';
         const g = parseGrade(gradeText);
+        const unitsNum = col.units >= 0 ? Number(squash(r[col.units]).replace(',', '.')) : NaN;
         let state = g.state; let note = g.note;
         if (!between(code, 1, 30)) { state = 'bad'; note = 'The code must be 1 to 30 characters.'; }
         else if (!between(title, 2, 150)) { state = 'bad'; note = 'The title must be 2 to 150 characters.'; }
-        out.push({ line: i + 1 + start, code, title, ucCode: col.uc >= 0 ? squash(r[col.uc]) : '', gradeText, number: g.number, state, note });
+        const key = code.toLowerCase();
+        const dup = key !== '' && seen.has(key); const dupOf = dup ? seen.get(key) : 0; if (!dup) seen.set(key, i + 1 + start);
+        if (dup && state === 'pass') { state = 'bad'; note = `Already listed on line ${dupOf} of the file. Credit it once.`; }
+        out.push({ line: i + 1 + start, code, title, noTitle, units: Number.isFinite(unitsNum) && unitsNum > 0 ? unitsNum : null, dup, dupOf, ucCode: col.uc >= 0 ? squash(r[col.uc]) : '', gradeText, number: g.number, state, note });
     });
     return out;
+}
+/* F2: is the file a grade file for our own subjects (the Grade upload layout) and not a transcript from another school? */
+function gradeFileNote(table) {
+    const first = (table?.[0] ?? []).map(c => squash(c).toLowerCase());
+    const has = (re) => first.some(c => re.test(c));
+    const student = has(/^student[ _-]?(id|no|number|name)$/), code = has(/^(subject|course)[ _-]?code$/), when = has(/^(term|semester|academic[ _-]?year|school[ _-]?year)$/) || has(/^status$/);
+    return student && code && when ? 'This looks like a grade file for our own subjects: it has a student ID, a subject code, a term and a year, and no title. It is meant for Grade upload. This page is for a transcript from another school.' : '';
+}
+
+/* B: for a line nobody could pair for sure: a subject it is probably meant for (same code, or alike title), or the subject the student already has.
+   Returns { kind: 'suggest', subject, why } or { kind: 'have', subject } or null. Only suggests: a person ticks every credit. */
+function suggestLine(line, subjects, passed, taken, like = () => 0) {
+    const key = (c) => squash(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const plain = (x) => squash(x).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+    const code = key(line.code), free = (subjects ?? []).filter(s => !taken.has(String(s.id)));
+    const byCode = code ? free.find(s => key(s.code) === code) : null;
+    if (byCode) {
+        const alike = line.noTitle || plain(line.title) === plain(byCode.title) || like(line.title, byCode.title) >= 0.34;
+        return { kind: 'suggest', subject: byCode, why: alike ? 'Suggested: same code' : 'Suggested: same code, but the titles differ' };
+    }
+    const had = (passed ?? []).find(p => (code && key(p.code) === code) || (!line.noTitle && plain(line.title) !== '' && plain(line.title) === plain(p.title)));
+    if (had) return { kind: 'have', subject: had };
+    if (!line.noTitle) {
+        const best = free.map(s => ({ s, sc: like(line.title, s.title) })).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc)[0];
+        if (best) return { kind: 'suggest', subject: best.s, why: 'Suggested: similar title' };
+    }
+    return null;
 }
 
 /* Which subject of the curriculum a line should count for, or null when a person has to choose.
@@ -219,6 +276,19 @@ function autoPick(matches, ucCode, subjects) {
 
 /* What a chosen file is, from its first bytes and not its name: 'excel', 'text', 'photo', 'pdf' or 'other'.
    Phones often give a photo an empty type or a wrong extension. */
+/* A spreadsheet as the same kind of answer the AI gives for a photo, so one review serves every file type. No AI is used. */
+function sheetToAnalysis(table, map = {}) {
+    const leftOut = [];
+    const lines = [];
+    for (const l of readCreditTable(table, map)) {
+        if (l.dup) { leftOut.push(`${l.code} (line ${l.line}: already listed on line ${l.dupOf})`); continue; }
+        if (l.state === 'bad' && (!between(l.code, 1, 30) || !between(l.title, 2, 150))) { leftOut.push(`line ${l.line}: ${l.note}`); continue; }
+        lines.push({ page: null, file: null, code: l.code, title: l.title, noTitle: l.noTitle, grade: l.gradeText, units: l.units, fromSheet: true, remark: '', taken: '', clear: true, alreadyHas: '',
+            box: null, countsFor: l.ucCode, coverage: 'unknown', about: '', ourAbout: '', both: [], missing: [] });
+    }
+    return { school: '', studentName: '', scale: 'one_is_highest', lines, leftOut: leftOut.slice(0, 10) };
+}
+
 function fileKind(name, buf) {
     const b = new Uint8Array(buf);
     const at = (from, to) => String.fromCharCode(...b.subarray(from, to));
@@ -232,7 +302,7 @@ function fileKind(name, buf) {
     return binary ? 'other' : 'text';
 }
 
-async function readFileTable(file) {
+async function readFileTable(file, sheet) {
     const buf = await file.arrayBuffer();
     const kind = fileKind(file?.name, buf);
     if (kind === 'photo' || kind === 'pdf') {
@@ -243,7 +313,10 @@ async function readFileTable(file) {
         const X = (typeof XLSX !== 'undefined' ? XLSX : null) ?? (typeof globalThis !== 'undefined' ? globalThis.XLSX : null);
         if (!X) throw new Error('This page cannot read Excel files. Save the file as CSV and try again.');
         const wb = X.read(buf, { type: 'array' });
-        return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        const name = wb.SheetNames.includes(sheet) ? sheet : (wb.SheetNames.find(n => (X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }).length)) ?? wb.SheetNames[0]);
+        const table = X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+        table.sheets = wb.SheetNames; table.sheet = name;        // a workbook can hold several sheets: the page offers the others
+        return table;
     }
     return parseCsv(new TextDecoder('utf-8').decode(buf));
 }
@@ -273,6 +346,16 @@ function supabaseApi(sb) {
             ]);
             const done = new Set((need(passed) ?? []).map(r => r.subject_id));
             return (need(subs) ?? []).filter(s => !done.has(s.id));
+        },
+        /* The subjects of the curriculum the student has already passed or had credited (a credit is stored as a PASSED row). Read-only. */
+        async listPassed(id, prospectusId) {
+            if (!prospectusId) return [];
+            const [subs, rec] = await Promise.all([
+                sb.from('subject').select('id, code, title, units').eq('prospectus_id', prospectusId).eq('is_active', true),
+                sb.from('academic_record').select('subject_id, record_source').eq('student_id', id).eq('status', 'PASSED'),
+            ]);
+            const how = new Map((need(rec) ?? []).map(r => [r.subject_id, r.record_source]));
+            return (need(subs) ?? []).filter(s => how.has(s.id)).map(s => ({ ...s, source: how.get(s.id) === 'credited' ? 'credited' : 'taken' }));
         },
         async suggest(id, code, title) {
             return need(await sb.rpc('suggest_credit_matches', { p_student: id, p_old_code: code, p_old_title: title })) ?? [];
@@ -360,6 +443,7 @@ function memoryApi(seed = {}) {
         },
         async listCredits() { return st.credits.map(c => ({ ...c, subject: st.subjects.find(s => s.id === c.subject_id) })); },
         async listSubjects() { return st.subjects.filter(s => !st.credits.some(c => !c.revoked_at && c.subject_id === s.id)); },
+        async listPassed() { return st.subjects.filter(s => st.credits.some(c => !c.revoked_at && c.subject_id === s.id)).map(s => ({ ...s, source: 'credited' })); },
         async suggest(id, code, title) {
             const t = squash(title).toLowerCase(); const c = squash(code).toUpperCase().replace(/\s+/g, '');
             return st.subjects.filter(s => !st.credits.some(x => !x.revoked_at && x.subject_id === s.id)).map(s => {
@@ -541,26 +625,72 @@ function mount(opts) {
 
     const templateButton = '<button type="button" class="btn-small" data-cr="bulk-template"><i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i> Download sample template</button>';
 
+    /* F2: the note above the table or the file choice, when the file is a grade file. */
+    function gradeNote(B) {
+        const note = gradeFileNote(B.table);
+        if (!note) return '';
+        const link = typeof document !== 'undefined' && document.querySelector?.('[data-view="grades"]') ? ' <a href="#grades" data-view="grades"><b>Open Grade upload</b></a>' : '';
+        return `<p class="cr-alert" role="alert"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> <span><b>Is this the right file?</b> ${esc(note)}${link}</span></p>`;
+    }
+
+    /* A: one subject per line, found by typing a code or a word. The closest subjects come first. */
+    function bulkList(r) {
+        const qs = squash(r.pickQ).toLowerCase().split(' ').filter(Boolean), flat = (x) => x.replace(/[^a-z0-9]/g, '');
+        const like = globalThis.CurriculogicTorScan?.likeness ?? (() => 0);
+        const near = new Set((r.matches ?? []).map(m => String(m.subject_id)));
+        const hit = (s) => { const h = `${s.code} ${s.title}`.toLowerCase(), hf = flat(h); return qs.every(w => h.includes(w) || hf.includes(flat(w))); };
+        const list = S.subjects.filter(s => !qs.length || hit(s)).map(s => ({ s, sc: (near.has(String(s.id)) ? 1 : 0) + (r.noTitle ? 0 : like(r.title, s.title)) }))
+            .sort((a, b) => b.sc - a.sc || String(a.s.code).localeCompare(String(b.s.code)));
+        return { total: list.length, shown: list.slice(0, qs.length ? 12 : 8), all: S.subjects.length };
+    }
+    function bulkOptions(r, i) {
+        const { total, shown, all } = bulkList(r);
+        const items = shown.map(({ s, sc }) => `<li><button type="button" data-cr="b-opt" data-i="${i}" data-id="${esc(s.id)}"><span class="mono">${esc(s.code)}</span> ${esc(s.title)} <span class="dim">(${esc(s.units)} units)</span>${sc >= 0.5 ? ' <em class="cr-near">Close to the line</em>' : ''}</button></li>`).join('');
+        const more = total > shown.length ? `<li class="dim cr-more">${total - shown.length} more of ${all}. Type a code or a word to narrow the list.</li>` : '';
+        const empty = !total ? '<li class="dim cr-more">No subject matches. Try a code such as IT-SAD, or a word of the title.</li>' : '';
+        const has = (S.passed ?? []).length;
+        const hid = has ? `<li class="dim cr-more"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> ${has === 1 ? '1 subject is' : has + ' subjects are'} not listed: the student already has a grade for ${has === 1 ? 'it' : 'them'}.</li>` : '';
+        return items + more + empty + hid;
+    }
+    function bulkCell(r, i) {
+        if (r.state !== 'pass') return '<span class="dim">Skipped</span>';
+        const sub = r.subjectId ? S.subjects.find(s => String(s.id) === String(r.subjectId)) : null;
+        const pill = r.why ? ` <span class="pill info">${esc(r.why)}</span>` : '';
+        if (sub && !r.pickOpen) return `<div class="cr-picked"><span><b class="mono">${esc(sub.code)}</b> ${esc(sub.title)}</span>${pill}<button type="button" class="btn-small" data-cr="b-change" data-i="${i}">Change</button></div>`;
+        if (r.have && !r.pickOpen) return `<div class="cr-picked cr-have"><span><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> ${(r.have.source === 'credited') ? 'Already credited' : 'Already passed'} here: <b class="mono">${esc(r.have.code)}</b> ${esc(r.have.title)}. It cannot be credited twice.</span><button type="button" class="btn-small" data-cr="b-change" data-i="${i}">Pick another</button></div>`;
+        if (!r.pickOpen) return `<button type="button" class="btn-small" data-cr="b-change" data-i="${i}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Choose a subject</button>`;
+        return `<div class="cr-combo"><input type="search" data-cr="b-q" data-i="${i}" value="${esc(r.pickQ ?? '')}" placeholder="Search: a code or a word" autocomplete="off" aria-label="Search the subject for line ${esc(r.line)}">
+            <ul class="cr-opts" data-cr-opts="${i}">${bulkOptions(r, i)}</ul>
+            <button type="button" class="btn-small cr-keep" data-cr="b-keep" data-i="${i}">${sub || r.have ? 'Keep it as it is' : 'Close'}</button></div>`;
+    }
+    const chooseBulk = (r, id) => { r.subjectId = String(id); r.include = true; r.why = ''; r.suggested = false; r.have = null; r.pickOpen = false; r.pickQ = ''; S.bulk.stage = 'preview'; paint(); };
+
     function bulkBlock() {
         if (!S.bulk.open) return '';
         const B = S.bulk;
         const ready = B.rows.filter(r => r.include && r.subjectId);
         const skipped = B.rows.filter(r => r.state === 'fail').length;
-        const need = B.rows.filter(r => r.state === 'pass' && !r.subjectId).length;
+        const need = B.rows.filter(r => r.state === 'pass' && !r.subjectId && !r.have).length;
+        const sugg = B.rows.filter(r => r.state === 'pass' && r.subjectId && r.suggested && !r.include).length;
+        const haveN = B.rows.filter(r => r.state === 'pass' && r.have && !r.subjectId).length;
         const bad = B.rows.filter(r => r.state === 'bad').length;
         if (B.stage === 'form') return `
         <div class="cr-form cr-panel">
             ${panelHead('Upload a transcript', 'bulk-close')}
             ${steps(1)}
-            <p class="cr-note">One line per subject the student passed at the other school: the code, the descriptive title and the grade. A fourth column with the code it counts for here is used when you have it.
+            ${gradeNote(B)}
+            <p class="cr-note">One line per subject the student passed at the other school: the code, the descriptive title, the units and the grade. A column with the code it counts for here is used when you have it.
                 Grades from 1.00 to 3.00 are kept as CRD 1.75; a blank grade or P becomes CRD; anything above 3.00, F, INC, DRP or W is skipped. CSV or Excel, at most ${MAX_BULK} subjects.</p>
             <div class="cr-grid">
                 <label class="cr-field cr-grow"><span>School (optional)</span><input type="text" maxlength="120" data-cr="b-origin" value="${esc(B.origin)}" placeholder="For example, Cebu Institute of Technology"></label>
                 <label class="cr-field cr-grow"><span>Reason (optional)</span><input type="text" maxlength="300" data-cr="b-reason" value="${esc(B.reason)}" placeholder="For example, Transcript of records checked"></label>
             </div>
-            <label class="cr-field"><span>${canScan ? 'File (photo, PDF, Excel or CSV)' : 'File (.csv, .xlsx, .xls)'}</span><input type="file"${canScan ? ' multiple' : ''} accept="${canScan ? 'image/*,.heic,.heif,.avif,.pdf,application/pdf,' : ''}.csv,.xlsx,.xls" data-cr="b-file"></label>
+            ${B.fileName ? `<p class="cr-note cr-picked"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> <b>${esc(B.fileName)}</b> · ${readCreditTable(B.table, B.map).length} subject${readCreditTable(B.table, B.map).length === 1 ? '' : 's'} read. Choose another file below to replace it.</p>` : ''}
+            ${B.table ? columnsBlock(B) : ''}
+            <label class="cr-field"><span>${B.fileName ? 'Replace the file' : canScan ? 'File (photo, PDF, Excel or CSV)' : 'File (.csv, .xlsx, .xls)'}</span><input type="file"${canScan ? ' multiple' : ''} accept="${canScan ? 'image/*,.heic,.heif,.avif,.pdf,application/pdf,' : ''}.csv,.xlsx,.xls" data-cr="b-file"></label>
             ${canScan ? '' : `<p class="cr-note">${templateButton} Replace the example lines with the student's subjects.</p>`}
-            ${B.fileName ? `<p class="cr-note"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Chosen file: ${esc(B.fileName)}, ${readCreditTable(B.table).length} subject${readCreditTable(B.table).length === 1 ? '' : 's'} read.</p>` : ''}
+            ${FILE_HELP}
+            ${B.reading ? `<p class="cr-note" role="status"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Reading ${esc(B.reading)}…</p>` : ''}
             ${B.error ? `<p class="msg bad">${esc(B.error)}</p>` : ''}
             <p class="cr-note" data-cr="b-next" role="status"><b>${esc(nextStep(B))}</b></p>
             <div class="cr-actions"><button type="button" class="btn-accent" data-cr="bulk-check"${S.busy ? ' disabled' : ''}>Check the file</button>
@@ -570,18 +700,18 @@ function mount(opts) {
         <div class="cr-form cr-panel">
             ${panelHead('Check the transcript', 'bulk-close')}
             ${steps(B.stage === 'confirm' ? 3 : 2)}
-            <p class="cr-note">${squash(B.origin) ? esc(B.origin) + ' · ' : ''}${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
+            <p class="cr-note">${squash(B.origin) ? esc(B.origin) + ' · ' : ''}${B.rows.length} line${B.rows.length === 1 ? '' : 's'}: <b>${ready.length} ready</b>${sugg ? `, ${sugg} suggested (tick to credit)` : ''}${haveN ? `, ${haveN} already on the student's record` : ''}${need ? `, ${need} need a subject` : ''}${skipped ? `, ${skipped} not passing (skipped)` : ''}${bad ? `, ${bad} to fix in the file` : ''}.
                 Choose the subject for each line, or untick a line to leave it out.</p>
+            ${gradeNote(B)}
+            ${sugg ? `<p class="cr-note"><button type="button" class="btn-small" data-cr="b-tick"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Tick the ${sugg} suggested ${sugg === 1 ? 'line' : 'lines'}</button> Check each suggestion first.</p>` : ''}
             <div class="table-wrap"><table class="data-table">
                 <thead><tr><th></th><th>Old code</th><th>Old title</th><th class="num">Grade</th><th>Counts for here</th></tr></thead>
                 <tbody>${B.rows.map((r, i) => `
                     <tr class="${r.state === 'pass' ? '' : 'cr-revoked'}">
                         <td>${r.state === 'pass' ? `<input type="checkbox" data-cr="b-inc" data-i="${i}"${r.include ? ' checked' : ''}${r.subjectId ? '' : ' disabled'} aria-label="Credit line ${esc(r.line)}">` : ''}</td>
-                        <td class="mono">${esc(r.code)}</td><td>${esc(r.title)}${r.note ? `<span class="row-sub">${esc(r.note)}</span>` : ''}</td>
+                        <td class="mono">${esc(r.code)}</td><td>${r.noTitle ? '<span class="dim">Not in the file</span>' : esc(r.title)}${r.note ? `<span class="row-sub">${esc(r.note)}</span>` : ''}</td>
                         <td class="num">${esc(r.number != null ? 'CRD ' + Number(r.number).toFixed(2) : (r.state === 'pass' ? 'CRD' : r.gradeText || '—'))}</td>
-                        <td>${r.state !== 'pass' ? '<span class="dim">Skipped</span>' : `<select data-cr="b-pick" data-i="${i}"><option value="">Choose…</option>${[...(r.matches ?? []).map(m => ({ id: m.subject_id, code: m.code, title: m.title })),
-                            ...S.subjects.filter(s => !(r.matches ?? []).some(m => m.subject_id === s.id)).map(s => ({ id: s.id, code: s.code, title: s.title }))].map(s => `
-                            <option value="${esc(s.id)}"${String(r.subjectId) === String(s.id) ? ' selected' : ''}>${esc(s.code)} · ${esc(s.title)}</option>`).join('')}</select>${r.why ? ` <span class="pill info">${esc(r.why)}</span>` : ''}`}</td>
+                        <td>${bulkCell(r, i)}</td>
                     </tr>`).join('')}</tbody></table></div>
             ${B.stage === 'confirm' ? `
             <div class="cr-confirm" role="alertdialog" aria-label="Confirm the credits">
@@ -720,16 +850,20 @@ function mount(opts) {
         </div>`;
         // The scan panel keeps its own element, so a redraw of this card does not lose what was scanned or decided.
         if (S.scan) container.querySelector('[data-cr-scan]')?.appendChild(S.scan);
+        if (S.focusBulk != null) { container.querySelector?.('[data-cr="b-q"]')?.focus?.(); S.focusBulk = null; }      // the search box that was just opened
     }
 
     /* "Scan a transcript": the panel of torscan.js, saving through the same function as the spreadsheet. */
     function openScan(start = {}) {
         S.scan = document.createElement('div');
         const box = S.scan;
+        S.passed = [];
+        // the subjects already passed are only read to explain a "no match"; the scan works without them if this fails
+        Promise.resolve(api.listPassed?.(studentId, S.student?.prospectus_id)).then((p) => { if (S.scan === box) S.passed = p ?? []; }).catch(() => {});
         const close = () => { if (S.scan === box) { S.scan = null; paint(); } };
         S.scanUi = globalThis.CurriculogicTorScan.mount({
-            host: box, subjects: () => S.subjects, student: () => S.student, onClose: close, ...start,
-            onSheet: async (file) => { closePanels(); S.bulk.open = true; await takeSheet(file); },
+            host: box, subjects: () => S.subjects, passed: () => S.passed ?? [], student: () => S.student, onClose: close, sheetInline: true, onTemplate: () => { const no = downloadSample(); if (no) say(no, true); }, ...start,
+            onSheet: async (file, carry = {}) => { closePanels(); S.bulk.open = true; S.bulk.origin = carry.school ?? ''; S.bulk.reason = carry.reason ?? ''; await takeSheet(file); },
             readTor: (body) => api.readTor(body), suggest: (code, title) => api.suggest(studentId, code, title),
             save: async ({ origin, reason, items, syllabus }) => {
                 const res = await api.creditMany({ studentId, kind: 'school', origin: originOr(origin), reason: reasonOr(reason), items });
@@ -745,15 +879,36 @@ function mount(opts) {
         });
     }
 
+    /* What the page understood of the file, with a way to correct it: a small choice for each part, and the sheet when there are several. */
+    function columnsBlock(B) {
+        const m = columnMap(B.table, B.map), names = m.names;
+        const part = (key, label) => {
+            const cur = m.col[key] ?? -1;
+            return `<label class="cr-field cr-col"><span>${label}</span><select data-cr="b-col" data-part="${key}"><option value="-1"${cur < 0 ? ' selected' : ''}>None</option>${names.map((n, i) => `<option value="${i}"${cur === i ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+        };
+        const sheets = B.table?.sheets ?? [];
+        return `<div class="cr-cols" role="group" aria-label="Which column is which">
+            <p class="cr-note"><b>What the page understood.</b> ${m.header ? 'The first line is a heading.' : 'There is no heading line, so the first three columns are taken as code, title and grade.'} Change a part if it is wrong.</p>
+            ${sheets.length > 1 ? `<label class="cr-field cr-col"><span>Sheet</span><select data-cr="b-sheet">${sheets.map(s => `<option value="${esc(s)}"${s === B.table.sheet ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>` : ''}
+            <div class="cr-grid">${part('code', 'Subject code')}${part('title', 'Title')}${part('grade', 'Grade')}${part('units', 'Units')}</div>
+        </div>`;
+    }
+
     /* A spreadsheet for the upload form. A photo or a PDF chosen there goes to the scan instead, when it is on. */
     async function takeSheet(file, all = [file]) {
         const B = S.bulk;
-        try { const table = await readFileTable(file); if (S.bulk !== B) return; B.table = table; B.fileName = file.name; B.error = ''; }
+        B.file = file; B.map = {};
+        B.reading = file.name; B.error = ''; paint();   // at once: the page must not look frozen while the file is read
+        try {
+            if (all.length > 1) { const kinds = await Promise.all(all.map(async f => fileKind(f.name, await f.arrayBuffer()))); if (kinds.some(k => k === 'excel' || k === 'text')) throw new Error('A spreadsheet has to be uploaded by itself, without photos or other files.'); }
+            const table = await readFileTable(file); if (S.bulk !== B) return; B.table = table; B.fileName = file.name; B.error = '';
+        }
         catch (err) {
             if (S.bulk !== B) return;
             if (err.scan && canScan) { closePanels(); openScan({ files: all, school: B.origin, reason: B.reason }); }
             else { B.table = null; B.fileName = ''; B.error = err.message || 'The file could not be read.'; }
         }
+        if (S.bulk === B) B.reading = '';
         paint();
     }
 
@@ -826,8 +981,15 @@ function mount(opts) {
         else if (k === 'b-origin') { S.bulk.origin = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
         else if (k === 'b-reason') { S.bulk.reason = e.target.value; S.bulk.error = ''; const n = container.querySelector?.('[data-cr="b-next"]'); if (n) n.textContent = nextStep(S.bulk); }
         else if (k === 'm-reason') { S.move.reason = e.target.value; S.moveConfirm = false; }
+        else if (k === 'b-q') { const n = Number(e.target.dataset.i), r = S.bulk.rows[n]; if (r) { r.pickQ = e.target.value; const ul = container.querySelector?.(`[data-cr-opts="${n}"]`); if (ul) ul.innerHTML = bulkOptions(r, n); } }
         else if (k === 'f-q') { S.form.q = e.target.value; const list = container.querySelector?.('[data-cr="picklist"]'); if (list) list.innerHTML = pickList(); }
         else if (k.startsWith('f-')) { S.form[k.slice(2)] = e.target.value; S.confirming = false; if (k === 'f-oldCode' || k === 'f-oldTitle') S.matches = null; }
+    });
+    container.addEventListener('keydown', (e) => {
+        if (e.target?.dataset?.cr !== 'b-q') return;
+        const n = Number(e.target.dataset.i), r = S.bulk.rows[n]; if (!r) return;
+        if (e.key === 'Enter') { e.preventDefault(); const first = bulkList(r).shown[0]; if (first) chooseBulk(r, first.s.id); }
+        else if (e.key === 'Escape') { r.pickOpen = false; r.pickQ = ''; paint(); }
     });
     container.addEventListener('change', async (e) => {
         const k = e.target?.dataset?.cr; if (!k) return;
@@ -842,6 +1004,12 @@ function mount(opts) {
         else if (k === 'b-file') {
             const file = e.target.files && e.target.files[0]; if (!file) return;
             await takeSheet(file, [...e.target.files]);
+        }
+        else if (k === 'b-col') { const B = S.bulk, v = Number(e.target.value); B.map = { ...(B.map ?? {}), [e.target.dataset.part]: v }; B.error = ''; paint(); }
+        else if (k === 'b-sheet') {
+            const B = S.bulk; B.reading = B.fileName; B.map = {}; paint();
+            try { const table = await readFileTable(B.file, e.target.value); if (S.bulk === B) { B.table = table; B.error = ''; } } catch (err) { if (S.bulk === B) B.error = err.message || 'The sheet could not be read.'; }
+            if (S.bulk === B) { B.reading = ''; paint(); }
         }
         else if (k === 'b-pick') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) { r.subjectId = e.target.value; r.include = !!e.target.value; r.why = ''; } S.bulk.stage = 'preview'; paint(); }
         else if (k === 'b-inc') { const r = S.bulk.rows[Number(e.target.dataset.i)]; if (r) r.include = !!e.target.checked; S.bulk.stage = 'preview'; paint(); }
@@ -932,6 +1100,10 @@ function mount(opts) {
             });
         }
         else if (k === 'old-toggle') { const left = S.old.some(o => !o.carried); S.oldOpen = !(S.oldOpen == null ? left : S.oldOpen); paint(); }
+        else if (k === 'b-change') { const n = Number(btn.dataset.i), r = S.bulk.rows[n]; if (r) { r.pickOpen = true; r.pickQ = ''; S.focusBulk = n; paint(); } }
+        else if (k === 'b-keep') { const r = S.bulk.rows[Number(btn.dataset.i)]; if (r) { r.pickOpen = false; r.pickQ = ''; paint(); } }
+        else if (k === 'b-opt') { const r = S.bulk.rows[Number(btn.dataset.i)]; if (r) chooseBulk(r, btn.dataset.id); }
+        else if (k === 'b-tick') { S.bulk.rows.forEach(r => { if (r.state === 'pass' && r.subjectId && r.suggested) r.include = true; }); S.bulk.stage = 'preview'; paint(); }
         else if (k === 'bulk-template') { const no = downloadSample(); if (no) { if (S.bulk.open) S.bulk.error = no; else say(no, true); paint(); } }
         else if (k === 'bulk-close') { S.bulk = { open: false, stage: 'form', origin: '', reason: '', fileName: '', table: null, rows: [], error: '' }; paint(); }
         else if (k === 'bulk-back') { S.bulk.stage = 'form'; S.bulk.rows = []; paint(); }
@@ -941,18 +1113,29 @@ function mount(opts) {
             if (!originOk(B.origin)) { B.error = 'The school is optional. Leave it empty, or type 2 to 120 characters.'; paint(); return; }
             if (!reasonOk(B.reason)) { B.error = BAD_REASON; paint(); return; }
             if (!B.table) { B.error = 'Choose a file first.'; paint(); return; }
-            const lines = readCreditTable(B.table);
+            const lines = readCreditTable(B.table, B.map);
             if (!lines.length) { B.error = 'No subject lines were found in the file.'; paint(); return; }
             if (lines.filter(l => l.state === 'pass').length > MAX_BULK) { B.error = 'Credit at most ' + MAX_BULK + ' subjects at a time. Split the file.'; paint(); return; }
             B.error = '';
             await run(async () => {
                 const taken = new Set();
+                // the subjects the student already has: only read, to say "already passed" instead of leaving a line empty
+                const passed = await Promise.resolve(api.listPassed?.(studentId, S.student?.prospectus_id)).catch(() => []) ?? [];
+                S.passed = passed;
                 for (const l of lines) {
                     if (l.state !== 'pass') continue;
-                    l.matches = await api.suggest(studentId, l.code, l.title).catch(() => []);
+                    l.matches = await api.suggest(studentId, l.code, l.noTitle ? '' : l.title).catch(() => []);
                     const pick = autoPick(l.matches, l.ucCode, S.subjects);
                     if (pick && !taken.has(String(pick.id))) { l.subjectId = String(pick.id); l.why = pick.why; l.include = true; taken.add(String(pick.id)); }
                     else { l.subjectId = ''; l.why = ''; l.include = false; if (pick) l.note = 'The same subject as an earlier line: choose another or untick one.'; }
+                }
+                // then the lines still without a subject: a suggestion (left unticked) or "already passed here"
+                const like = globalThis.CurriculogicTorScan?.likeness ?? (() => 0);
+                for (const l of lines) {
+                    if (l.state !== 'pass' || l.subjectId || l.note) continue;
+                    const s = suggestLine(l, S.subjects, passed, taken, like);
+                    if (s?.kind === 'suggest') { l.subjectId = String(s.subject.id); l.include = false; l.suggested = true; l.why = s.why; taken.add(String(s.subject.id)); }
+                    else if (s?.kind === 'have') l.have = s.subject;
                 }
                 B.rows = lines; B.stage = 'preview';
             });
@@ -1019,5 +1202,5 @@ function mount(opts) {
     return { reload: load };
 }
 
-return { fileKind, originOk, reasonOk, BAD_REASON, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
+return { FILE_HELP, sheetToAnalysis, readFileTable, columnMap, gradeFileNote, suggestLine, fileKind, originOk, reasonOk, BAD_REASON, mount, supabaseApi, memoryApi, parseGrade, parseCsv, readCreditTable, autoPick, MAX_BULK, SAMPLE_ROWS, validateCredit, validateType, validateMove, creditLine, typeLabel, gradeOf, TYPES };
 }));

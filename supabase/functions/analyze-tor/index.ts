@@ -9,7 +9,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from "./geminicall.mjs";
-import { checkFiles, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from "./torjudge.mjs";
+import { checkFiles, cleanPassed, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from "./torjudge.mjs";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -49,10 +49,11 @@ serve(async (req) => {
       return reply(413, { error: "Those files are too large together. Send fewer pages at a time." });
     }
 
-    const { files, subjects } = await req.json();
+    const { files, subjects, passed } = await req.json();
     const bad = checkFiles(files);
     if (bad) return reply(400, { error: bad });
     const list = cleanSubjects(subjects);
+    const had = cleanPassed(passed);
     if (!list.length) return reply(400, { error: "This student has no subjects left to credit." });
 
     const apiKey = Deno.env.get("GEMINI_API_KEY");
@@ -64,7 +65,7 @@ serve(async (req) => {
       apiKey,
       models: MODELS,
       deadlineMs: left,
-      accept: (data: unknown) => worth(data, list),
+      accept: (data: unknown) => worth(data, list, had),
       body: {
         contents: [{
           parts: [
@@ -72,7 +73,7 @@ serve(async (req) => {
               { text: `File ${i + 1}:` },
               { inline_data: { mime_type: f.mimeType, data: f.data } },
             ]),
-            { text: promptFor(list) },
+            { text: promptFor(list, had) },
           ],
         }],
         generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 32768 },
@@ -83,7 +84,7 @@ serve(async (req) => {
       return reply(call.busy ? 503 : 502, { error: failureMessage(call, BUSY_MESSAGE) });
     }
     // Never log what was read: it is a student's record.
-    const { ok, ...answer } = readAnswer(textOf(call.data), list) as { ok: boolean; error?: string; lines?: unknown[] };
+    const { ok, ...answer } = readAnswer(textOf(call.data), list, had) as { ok: boolean; error?: string; lines?: unknown[] };
     console.log(`Answered by ${call.model} after ${Math.round((Date.now() - startedAt) / 1000)} s; lines: ${answer.lines?.length ?? 0}`);
     return ok ? reply(200, answer) : reply(422, answer);
   } catch (err) {

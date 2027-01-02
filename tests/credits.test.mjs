@@ -455,7 +455,7 @@ describe('a transferee transcript (db/152)', () => {
         b.fire('click', el('bulk-check')); await tick();
         assert.match(b.innerHTML, /Choose a file first/);
         b.fire('change', fileEl(file('transcript.csv', csv))); await tick(); await tick();
-        assert.match(b.innerHTML, /Chosen file: transcript\.csv, 4 subjects read/);
+        assert.match(b.innerHTML, /<b>transcript\.csv<\/b> · 4 subjects read/);
         b.fire('click', el('bulk-check')); await tick(); await tick(); await tick(); await tick(); await tick();
         assert.match(b.innerHTML, /2 ready/);
         assert.match(b.innerHTML, /1 need a subject/);
@@ -564,5 +564,142 @@ describe('the layout of the credits card', () => {
         assert.match(phone, /grid-template-areas/);
         assert.match(css, /html\[data-theme="dark"\] \.cr \.cr-toolbar button\.on/);
         assert.ok(!/background: var\(--card,/.test(css.slice(css.indexOf('Student type and credits'))));      // no light-only background that breaks the dark theme
+    });
+});
+
+describe('the subjects a student already has, for the transcript scan', () => {
+    // a stand-in for the Supabase client: each table answers with its own rows, whatever the filters
+    const sb = (tables) => ({ from: (name) => { const q = { select: () => q, eq: () => q, then: (ok) => ok({ data: tables[name], error: null }) }; return q; } });
+    test('the database API lists the curriculum subjects the student has passed or had credited', async () => {
+        const api = C.supabaseApi(sb({
+            subject: [{ id: 1, code: 'A 1', title: 'Alpha', units: 3 }, { id: 2, code: 'B 2', title: 'Beta', units: 3 }, { id: 3, code: 'C 3', title: 'Gamma', units: 3 }],
+            academic_record: [{ subject_id: 1, record_source: 'taken' }, { subject_id: 3, record_source: 'credited' }],
+        }));
+        const got = await api.listPassed('s1', 30);
+        assert.deepEqual(got.map((s) => [s.code, s.source]), [['A 1', 'taken'], ['C 3', 'credited']]);
+        assert.deepEqual(await api.listPassed('s1', null), []);
+    });
+    test('the preview API has it too, and the panel hands it to the scan', async () => {
+        assert.equal(typeof C.memoryApi().listPassed, 'function');
+        assert.match(readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8'), /passed: \(\) => S\.passed \?\? \[\]/);
+    });
+});
+
+describe('the Excel and CSV step: no name as a title, a grade file is recognised, suggestions, and a search box', () => {
+    const gradeCsv = 'student_id,student_name,subject_code,grade,status,term,academic_year\n24102001,"Gatapia, Yohan",CC-COMPROG11,1.50,PASSED,1,2026\n24102001,"Gatapia, Yohan",ENTREP 101,2.00,PASSED,1,2026\n';
+    const subjects = [{ id: 1, code: 'CC-COMPROG11', title: 'Computer Programming 1', units: 3 }, { id: 2, code: 'ENTREP 101', title: 'The Entrepreneurial Mind', units: 3 }, { id: 3, code: 'IT-SAD21', title: 'System Analysis & Design', units: 3 }];
+    const like = require('../shared/js/records/torscan.js').likeness;
+
+    test('a file without a title column keeps the title empty: the student name is never the title', () => {
+        const lines = C.readCreditTable(C.parseCsv(gradeCsv));
+        assert.equal(lines.length, 2);
+        assert.equal(lines[0].code, 'CC-COMPROG11'); assert.equal(lines[0].number, 1.5);
+        assert.equal(lines[0].noTitle, true); assert.equal(lines[0].title, 'CC-COMPROG11'); assert.ok(!/Gatapia/.test(lines[0].title));
+        assert.equal(lines[0].state, 'pass');
+        const withTitle = C.readCreditTable(C.parseCsv('Code,Descriptive Title,Grade\nIT 111,Intro to IT,1.5\n'));
+        assert.equal(withTitle[0].noTitle, false); assert.equal(withTitle[0].title, 'Intro to IT');
+        const bare = C.readCreditTable(C.parseCsv('IT 111,Intro to IT,1.5\n'));      // no header: code, title, grade as before
+        assert.equal(bare[0].title, 'Intro to IT');
+    });
+    test('a grade file for our own subjects is recognised and a transcript is not', () => {
+        assert.match(C.gradeFileNote(C.parseCsv(gradeCsv)), /meant for Grade upload/);
+        assert.equal(C.gradeFileNote(C.parseCsv('Code,Descriptive Title,Grade\nIT 111,Intro,1.5\n')), '');
+        assert.equal(C.gradeFileNote(null), '');
+    });
+    test('suggestLine: the same code is suggested, the same code with another title says so, a passed subject is named, a similar title is suggested', () => {
+        const line = (code, title, noTitle = false) => ({ code, title, noTitle });
+        const none = new Set();
+        const a = C.suggestLine(line('CC-COMPROG11', 'CC-COMPROG11', true), subjects, [], none, like);
+        assert.equal(a.kind, 'suggest'); assert.equal(a.subject.id, 1); assert.match(a.why, /^Suggested: same code$/);
+        const b = C.suggestLine(line('ENTREP 101', 'Basket Weaving'), subjects, [], none, like);
+        assert.match(b.why, /the titles differ/);
+        const c = C.suggestLine(line('IT 999', 'Computer Programming 2'), [{ id: 9, code: 'X 1', title: 'Other' }], [{ code: 'CC-COMPROG12', title: 'Computer Programming 2', source: 'taken' }], none, like);
+        assert.equal(c.kind, 'have'); assert.equal(c.subject.code, 'CC-COMPROG12');
+        const d = C.suggestLine(line('ZZ 1', 'System Analysis and Design'), subjects, [], none, like);
+        assert.equal(d.kind, 'suggest'); assert.equal(d.subject.id, 3); assert.match(d.why, /similar title/);
+        assert.equal(C.suggestLine(line('ZZ 1', 'Basket Weaving'), subjects, [], none, like), null);
+        assert.equal(C.suggestLine(line('CC-COMPROG11', 'x', true), subjects, [], new Set(['1']), like), null);        // a subject taken by another line is not suggested twice
+    });
+    test('the check step uses a search box, not the long list, and the page wires it', () => {
+        const src = readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8');
+        assert.ok(!/<select data-cr="b-pick"/.test(src));
+        for (const t of [/data-cr="b-q"/, /data-cr="b-opt"/, /data-cr="b-tick"/, /not listed: the student already has a grade/, /Not in the file/, /\$\{gradeNote\(B\)\}/, /suggestLine\(l, S\.subjects, passed, taken, like\)/]) assert.match(src, t);
+        assert.match(src, /addEventListener\('keydown'/);
+    });
+});
+
+describe('choosing a spreadsheet inside the scan panel', () => {
+    test('the form shows it is reading, carries the School and Note over, and refuses a mixed upload', () => {
+        const src = readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8');
+        assert.match(src, /B\.reading = file\.name; B\.error = ''; paint\(\);/);
+        assert.match(src, /S\.bulk\.origin = carry\.school \?\? ''/);
+        assert.match(src, /A spreadsheet has to be uploaded by itself/);
+        const ts = readFileSync(new URL('../shared/js/records/torscan.js', import.meta.url), 'utf8');
+        assert.match(ts, /onSheet\(file, \{ school: squash\(S\.school\), reason: squash\(S\.reason\) \}\)/);
+    });
+});
+
+describe('column check and reading more from a spreadsheet', () => {
+    const C = require('../shared/js/records/credits.js');
+    test('a units column is read and shown as what the page understood', () => {
+        const table = [['Course No', 'Descriptive Title', 'Units', 'Final Grade'], ['IT 101', 'Intro to Computing', '3', '1.25'], ['IT 102', 'Programming 1', '3,0', '2.0']];
+        const m = C.columnMap(table);
+        assert.deepEqual(m.col, { code: 0, title: 1, grade: 3, units: 2, uc: -1 });
+        const lines = C.readCreditTable(table);
+        assert.equal(lines[0].units, 3); assert.equal(lines[1].units, 3); assert.equal(lines[1].number, 2);
+    });
+    test('a column the person chose wins, and -1 means none', () => {
+        const table = [['Subject code', 'Name', 'Score'], ['IT 101', 'Intro', '1.5']];
+        assert.equal(C.columnMap(table).col.grade, -1);
+        const lines = C.readCreditTable(table, { title: 1, grade: 2 });
+        assert.equal(lines[0].number, 1.5);
+        assert.equal(C.columnMap(table, { title: -1 }).col.title, -1);
+    });
+    test('a student-name column is never taken as the title', () => {
+        const m = C.columnMap([['student_id', 'student_name', 'subject_code', 'grade'], ['1', 'Gatapia, Yohan', 'IT 101', '1.0']]);
+        assert.equal(m.col.title, -1);
+    });
+    test('term heading rows are skipped and a repeated code is flagged', () => {
+        const table = [['Code', 'Title', 'Grade'], ['First Semester 2017-2018', '', ''], ['IT 101', 'Intro', '1.25'], ['2018-2019', '', ''], ['IT 101', 'Intro again', '1.5']];
+        const lines = C.readCreditTable(table);
+        assert.equal(lines.length, 2);
+        assert.equal(lines[1].dup, true); assert.equal(lines[1].state, 'bad'); assert.match(lines[1].note, /Already listed on line 3/);
+    });
+    test('the page offers the columns and the sheets to change', () => {
+        const src = readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8');
+        assert.match(src, /data-cr="b-col" data-part=/); assert.match(src, /data-cr="b-sheet"/);
+        assert.match(src, /table\.sheets = wb\.SheetNames/);
+    });
+});
+
+describe('one review for every file type', () => {
+    const C = require('../shared/js/records/credits.js');
+    test('a spreadsheet becomes the same lines the AI gives for a photo, without the AI', () => {
+        const a = C.sheetToAnalysis([['Code', 'Title', 'Units', 'Grade', 'Counts for'], ['First Semester 2017-2018', '', '', '', ''], ['IT 101', 'Intro to Computing', '3', '1.25', 'IT-101'], ['IT 101', 'Again', '3', '2', ''], ['IT 102', 'Programming 1', '3', '2.0', '']]);
+        assert.equal(a.scale, 'one_is_highest'); assert.equal(a.lines.length, 2);
+        assert.deepEqual([a.lines[0].code, a.lines[0].title, a.lines[0].grade, a.lines[0].units, a.lines[0].countsFor], ['IT 101', 'Intro to Computing', '1.25', 3, 'IT-101']);
+        assert.equal(a.leftOut.length, 1); assert.match(a.leftOut[0], /already listed on line 3/);
+    });
+    test('the scan panel reads a chosen spreadsheet itself, with the column choice and no upload to the AI', () => {
+        const ts = readFileSync(new URL('../shared/js/records/torscan.js', import.meta.url), 'utf8');
+        assert.match(ts, /if \(S\.sheet\) return readSheet\(own\)/); assert.match(ts, /data-ts="col" data-part=/); assert.match(ts, /Nothing is sent to the AI/);
+        assert.match(readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8'), /sheetInline: true/);
+    });
+});
+
+describe('the sample file and the help text', () => {
+    const C = require('../shared/js/records/credits.js');
+    test('the sample has a units column, one line left empty, and reads back cleanly', () => {
+        assert.deepEqual(C.SAMPLE_ROWS[0], ['Code', 'Descriptive Title', 'Units', 'Grade', 'Counts For']);
+        const lines = C.readCreditTable(C.SAMPLE_ROWS);
+        assert.deepEqual(lines.map((l) => [l.code, l.units, l.state]), [['IT 101', 3, 'pass'], ['ENG 101', null, 'pass'], ['PE 1', 2, 'pass']]);
+    });
+    test('the help names every column and what an empty one does', () => {
+        for (const w of ['Code', 'Descriptive Title', 'Units', 'Grade', 'Counts For', 'units of the matched subject']) assert.ok(C.FILE_HELP.includes(w), w);
+    });
+    test('the help and the template are offered in the scan panel and in the upload form', () => {
+        const ts = readFileSync(new URL('../shared/js/records/torscan.js', import.meta.url), 'utf8');
+        assert.match(ts, /data-ts="template"/); assert.match(ts, /C\(\)\.FILE_HELP/);
+        assert.match(readFileSync(new URL('../shared/js/records/credits.js', import.meta.url), 'utf8'), /\$\{FILE_HELP\}/);
     });
 });

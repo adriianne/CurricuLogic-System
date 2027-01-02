@@ -63,13 +63,13 @@ describe('the upload form', () => {
             const { b, mounted } = await upload([file('a.jpg', PHOTOS.jpeg)], o);
             assert.equal(mounted.length, 0);
             assert.match(b.innerHTML, /This is a photo\. Reading photos and PDFs is not turned on here/);
-            assert.doesNotMatch(b.innerHTML, /Chosen file/);
+            assert.doesNotMatch(b.innerHTML, /cr-picked/);
         }
     });
     test('a CSV still works with the scan on', async () => {
         const { b, mounted } = await upload([file('a.csv', 'Code,Title,Grade\nIT 1,Introduction to Computing,1.75')], { scan: true });
         assert.equal(mounted.length, 0);
-        assert.match(b.innerHTML, /Chosen file: a\.csv, 1 subject read/);
+        assert.match(b.innerHTML, /<b>a\.csv<\/b> · 1 subject read/);
     });
 });
 
@@ -89,18 +89,18 @@ describe('one button for every kind of file', () => {
             b.fire('click', button('scan-open')); await wait();
             assert.equal(mounted.length, 1);
             await mounted[0].onSheet(file('a.csv', 'Code,Title,Grade\nIT 1,Introduction to Computing,1.75')); await wait();
-            assert.match(b.innerHTML, /Chosen file: a\.csv, 1 subject read/);
+            assert.match(b.innerHTML, /<b>a\.csv<\/b> · 1 subject read/);
             // Crediting one by hand, closing that, or pressing the button again keeps the chosen file.
             for (const k of ['open', 'close', 'open', 'scan-open', 'scan-open']) {
                 b.fire('click', button(k)); await wait();
-                assert.match(b.innerHTML, /Chosen file: a\.csv/, k);
+                assert.match(b.innerHTML, /<b>a\.csv<\/b>/, k);
                 assert.equal(b.innerHTML.includes('Credit a subject</h4>'), k === 'open', k);
             }
             b.fire('click', button('open')); await wait();
-            assert.ok(b.innerHTML.indexOf('Credit a subject</h4>') < b.innerHTML.indexOf('Chosen file'));     // above the transcript
+            assert.ok(b.innerHTML.indexOf('Credit a subject</h4>') < b.innerHTML.indexOf("cr-picked"));     // above the transcript
             assert.match(b.innerHTML, /Download sample template/);
             b.fire('click', button('bulk-close')); await wait();
-            assert.doesNotMatch(b.innerHTML, /Chosen file/);
+            assert.doesNotMatch(b.innerHTML, /cr-picked/);
         } finally { done(); }
     });
     test('scan off, or the Registrar: the same name, for spreadsheets only', async () => {

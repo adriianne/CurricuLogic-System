@@ -83,7 +83,7 @@ describe('the rules that sort a line', () => {
     test('failed, incomplete and dropped cannot be credited; no match cannot either', () => {
         for (const grade of ['5.00', '3.5', 'INC', 'DRP', 'W']) assert.equal(one({ grade }).group, 'cannot', grade);
         assert.equal(one({ grade: '2.0', remark: 'FAILED' }).group, 'cannot');
-        assert.match(one({ countsFor: '' }).why, /No subject left/);
+        assert.match(one({ countsFor: '', title: 'Basket Weaving' }).why, /No subject left/);
     });
     test('a missing grade is asked about, not taken as passed', () => {
         const r = one({ grade: '' }); assert.deepEqual([r.group, r.grade.state], ['check', 'ask']);
@@ -311,6 +311,87 @@ describe('upload progress and the table layout', () => {
     });
 });
 
+describe('titles worded differently, and the subject search', () => {
+    const cur = [
+        { id: 1, code: 'IT-WEBDEV11', title: 'Web Design & Development', units: 3, lab_units: 0 },
+        { id: 2, code: 'IT-IMDBSYS31', title: 'Information Management (DB Sys.1)', units: 3, lab_units: 0 },
+        { id: 3, code: 'IT-SAD21', title: 'System Analysis & Design', units: 3, lab_units: 0 },
+        { id: 4, code: 'CC-COMPROG11', title: 'Computer Programming 1', units: 3, lab_units: 0 },
+        { id: 5, code: 'CC-COMPROG12', title: 'Computer Programming 2', units: 3, lab_units: 0 },
+    ];
+    const ln = (title, code = 'IT 212') => ({ page: 1, file: 1, code, title, grade: '1.0', units: 3, remark: '', taken: '1st Sem 2017-2018', clear: true, countsFor: '', coverage: 'unknown', about: '', ourAbout: '', both: [], missing: [] });
+    test('titles are compared by their words, with short forms spelled out', () => {
+        assert.ok(T.likeness('Web Development I', 'Web Design & Development') >= 0.5);
+        assert.ok(T.likeness('Database Management System I', 'Information Management (DB Sys.1)') >= 0.5);
+        assert.equal(T.likeness('Computer Programming 1', 'Computer Programming 2'), 0);      // another level is another subject
+        assert.equal(T.likeness('Physics I', 'Computer Programming 1'), 0);
+        assert.equal(T.likeness('Computer Networks', 'Computer Programming 1'), 0);           // one shared word is not enough
+    });
+    test('lines the database found nothing for get a weak suggestion by title; each subject is suggested once', () => {
+        const rows = T.startRows([ln('Web Development I'), ln('Web Development II', 'IT 225'), ln('Database Management System I', 'IT 221'), ln('Physics I', 'PHYS 211')], [[], [], [], []], cur);
+        assert.deepEqual(rows.map((r) => r.subjectId), ['1', '', '2', '']);
+        assert.deepEqual(rows.map((r) => r.suggested), [true, false, true, false]);
+    });
+    test('a suggestion is a line to check, not a line that can be credited at once', () => {
+        const rows = T.assessAll(T.startRows([ln('Database Management System I', 'IT 221')], [[]], cur), { subjects: cur, scale: 'one_is_highest' });
+        assert.equal(rows[0].group, 'check'); assert.equal(rows[0].level, 'weak');
+    });
+    test('the search box lists the closest subjects first, narrows by code or title, and a pick sets the subject', async () => {
+        const h = { innerHTML: '', addEventListener(k, f) { this.on = { ...this.on, [k]: f }; }, contains: () => false, querySelector: () => null,
+            fire(type, ts, i, extra = {}) { const e = { dataset: { ts, i: i == null ? undefined : String(i), ...(extra.dataset ?? {}) }, ...extra }; e.closest = () => e; this.on[type]({ target: e }); } };
+        const ui = T.mount({ host: h, subjects: () => cur, student: () => ({ first_name: 'Ana', last_name: 'Cruz' }), suggest: async () => [], save: async () => {}, onClose() {},
+            readTor: async () => ({ school: 'S', studentName: 'Ana Cruz', scale: 'one_is_highest', lines: [ln('Physics I', 'PHYS 211')] }) });
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const pdf = { name: 'tor.pdf', arrayBuffer: async () => Uint8Array.from('%PDF-1.4', (c) => c.charCodeAt(0)).buffer };
+        h.fire('change', 'files', null, { files: [pdf] }); await wait(10); h.fire('click', 'read'); await wait(60);
+        h.fire('click', 'cannot'); h.fire('click', 'open', 0);
+        assert.doesNotMatch(h.innerHTML, /<select data-ts="subject"/);
+        assert.match(h.innerHTML, /data-ts="pickq"/); assert.match(h.innerHTML, /IT-SAD21/); assert.match(h.innerHTML, /data-ts="pick"[^>]*data-id="3"/);
+        h.fire('input', 'pickq', 0, { value: 'comprog' });
+        h.fire('click', 'open', 0); h.fire('click', 'open', 0);     // a redraw keeps the typed words
+        assert.equal(ui.state.rows[0].pickQ, 'comprog');
+        h.fire('click', 'pick', 0, { dataset: { ts: 'pick', i: '0', id: '3' } });
+        assert.equal(ui.state.rows[0].subjectId, '3'); assert.equal(ui.state.rows[0].pickQ, '');
+        assert.match(h.innerHTML, /IT-SAD21/); assert.match(h.innerHTML, /data-ts="pickopen"/);
+    });
+});
+
+describe('a line for a subject the student already has', () => {
+    const cur = [{ id: 2, code: 'IT-SAD21', title: 'System Analysis & Design', units: 3, lab_units: 0 }];
+    const passed = [{ id: 1, code: 'CC-DASTRUC22', title: 'Data Structures & Algorithms', units: 3, source: 'taken' }, { id: 3, code: 'IT-IMDBSYS31', title: 'Information Management (DB Sys.1)', units: 3, source: 'credited' }];
+    const ln = (title, code = 'IT 211') => ({ page: 1, file: 1, code, title, grade: '1.0', units: 3, remark: '', taken: '', clear: true, countsFor: '', coverage: 'unknown', about: '', ourAbout: '', both: [], missing: [] });
+    const run = (lines, p) => T.assessAll(T.startRows(lines, lines.map(() => []), cur), { subjects: cur, passed: p, scale: 'one_is_highest' });
+    test('it says "already passed here" with the subject, instead of "no match"', () => {
+        const [a] = run([ln('Data Structures and Algorithms')], passed);
+        assert.equal(a.group, 'cannot'); assert.match(a.why, /^Already passed here: CC-DASTRUC22 Data Structures & Algorithms\./);
+    });
+    test('a credited subject says credited, a look-alike says "probably", and a stranger still says no match', () => {
+        assert.match(run([ln('Database Management System I', 'IT 221')], passed)[0].why, /^Probably already credited here: IT-IMDBSYS31/);
+        assert.match(run([ln('Basket Weaving', 'BW 1')], passed)[0].why, /No subject left/);
+    });
+    test('Programming 2 on the transcript is the Programming 2 already passed, not the Programming 1 still to take', () => {
+        const left = [{ id: 7, code: 'CC-COMPROG11', title: 'Computer Programming 1', units: 3, lab_units: 0 }];
+        const have = [{ id: 8, code: 'CC-COMPROG12', title: 'Computer Programming 2', units: 3, source: 'taken' }];
+        const rows = T.startRows([{ ...ln('Computer Programming II', 'IT 121'), countsFor: 'CC-COMPROG11', coverage: 'mostly' }], [[]], left);
+        assert.equal(rows[0].subjectId, '7');                                                        // the reader paired them
+        const [r] = T.assessAll(rows, { subjects: left, passed: have, scale: 'one_is_highest' });
+        assert.equal(r.group, 'cannot'); assert.equal(r.ours, null);
+        assert.match(r.why, /^Already passed here: CC-COMPROG12 Computer Programming 2\. It is not CC-COMPROG11/);
+        const [same] = T.assessAll(T.startRows([{ ...ln('Computer Programming I', 'IT 111'), countsFor: 'CC-COMPROG11', coverage: 'same' }], [[]], left), { subjects: left, passed: have, scale: 'one_is_highest' });
+        assert.equal(same.group, 'can');                                                              // Programming 1 is still Programming 1
+        const [mine] = T.assessAll(rows.map((x) => ({ ...x, manual: true })), { subjects: left, passed: have, scale: 'one_is_highest' });
+        assert.equal(mine.group, 'check');                                                            // a person\'s own choice stays
+    });
+    test('the review shows those lines in their own group, with a hint, and the picker says how many subjects it leaves out', () => {
+        const src = readFileSync(new URL('../shared/js/records/torscan.js', import.meta.url), 'utf8');
+        assert.match(src, /'Already on the student\\'s record'/); assert.match(src, /not listed: the student already has a grade/);
+    });
+    test('without the list it behaves as before, and a subject still to take is not called passed', () => {
+        assert.match(run([ln('Data Structures and Algorithms')], undefined)[0].why, /No subject left|Only a suggestion|^$/);
+        assert.equal(run([ln('System Analysis and Design', 'IT 999')], passed)[0].have ?? null, null);
+    });
+});
+
 describe('weak suggestions and credit value', () => {
     const near = [{ subject_id: 3, code: 'MA 101', title: 'College Algebra', units: 3, score: 10, why: 'Similar title' }];
     const loose = (x = {}) => line({ title: 'Algebra', code: 'AL 1', countsFor: '', coverage: 'unknown', ...x });
@@ -334,7 +415,7 @@ describe('weak suggestions and credit value', () => {
     test('credit value: the units of our subject for a pass, 0 for a fail, a rejection or no subject', () => {
         assert.equal(T.creditUnits(one()), 3);
         assert.equal(T.creditUnits(one({ grade: '5.00' })), 0);
-        assert.equal(T.creditUnits(one({ countsFor: '' })), 0);
+        assert.equal(T.creditUnits(one({ countsFor: '', title: 'Basket Weaving' })), 0);
         assert.equal(T.creditUnits({ ...one(), decision: 'rejected' }), 0);
     });
     test('both views show it, and it follows a rejection', async () => {
@@ -362,5 +443,119 @@ describe('the switch and the server function', () => {
         const src = read('supabase/functions/analyze-tor/index.ts');
         assert.match(src, /department_staff[\s\S]*is_approved/);
         for (const l of src.split('\n').filter(l => /console\./.test(l))) assert.doesNotMatch(l, /answer\)|textOf|files|studentName|, err\)/);
+    });
+});
+
+describe('the AI is told what the student already has, shows where each line is, and the page totals them up', () => {
+    const left = [{ code: 'CC-COMPROG11', title: 'Computer Programming 1', units: 3, lab: 0 }];
+    const have = [{ code: 'CC-COMPROG12', title: 'Computer Programming 2', units: 3, lab: 0 }];
+    const answer = (lines) => JSON.stringify({ is_tor: true, school: 'X', student_name: '', grade_scale: 'one_is_highest', lines });
+    const line = (o) => ({ file: 1, page: 1, code: 'IT 121', title: 'Computer Programming II', grade: '1.0', units: '3', clear: true, counts_for: null, coverage: 'unknown', ...o });
+
+    test('the prompt lists the passed subjects only when there are some, and asks for already_has and box', () => {
+        assert.match(J.promptFor(left, have), /ALREADY HAS a grade for[\s\S]*CC-COMPROG12 \| Computer Programming 2/);
+        assert.ok(!/ALREADY HAS/.test(J.promptFor(left)));
+        assert.match(J.promptFor(left), /"already_has"/); assert.match(J.promptFor(left), /"box"/);
+        assert.deepEqual(J.cleanPassed([{ code: 'A 1', title: 'Alpha', units: 3 }, { code: '', title: 'x' }]).map((s) => s.code), ['A 1']);
+        assert.deepEqual(J.cleanPassed(null), []);
+    });
+    test('already_has is kept only when it is a subject the student has, and then counts_for is dropped', () => {
+        const [a, b, c] = J.readAnswer(answer([line({ already_has: 'cc-comprog12', counts_for: 'CC-COMPROG11' }), line({ already_has: 'MADE-UP 9' }), line({ counts_for: 'CC-COMPROG11' })]), left, have).lines;
+        assert.equal(a.alreadyHas, 'CC-COMPROG12'); assert.equal(a.countsFor, '');
+        assert.equal(b.alreadyHas, ''); assert.equal(c.countsFor, 'CC-COMPROG11');
+        assert.equal(J.readAnswer(answer([line({ already_has: 'CC-COMPROG12' })]), left).lines[0].alreadyHas, '');      // an old page sends no list
+    });
+    test('the box is four numbers from 0 to 1000 that make a row, or null', () => {
+        assert.deepEqual(J.readBox([100.4, 20, 130, 980]), [100, 20, 130, 980]);
+        for (const bad of [null, [1, 2, 3], [10, 0, 10, 900], [0, 0, 30, 20], [0, 0, 30, 1200], ['a', 0, 30, 900], [50, 10, 20, 900]]) assert.equal(J.readBox(bad), null, JSON.stringify(bad));
+        assert.equal(J.readAnswer(answer([line({ box: [100, 20, 130, 980] })]), left).lines[0].box.length, 4);
+        assert.equal(J.readAnswer(answer([line({ box: 'everywhere' })]), left).lines[0].box, null);
+    });
+    test('the page leaves a line the AI says is already had out of the matching, and says so', () => {
+        const cur = [{ id: 7, code: 'CC-COMPROG11', title: 'Computer Programming 1', units: 3, lab_units: 0 }];
+        const p = [{ id: 8, code: 'CC-COMPROG12', title: 'Computer Programming 2', units: 3, source: 'taken' }];
+        const l = { page: 1, file: 1, code: 'IT 121', title: 'Computer Programming II', grade: '1.0', units: 3, remark: '', taken: '', clear: true, countsFor: '', alreadyHas: 'CC-COMPROG12', coverage: 'unknown', about: '', ourAbout: '', both: [], missing: [] };
+        const rows = T.startRows([l], [[{ subject_id: 7, score: 100, why: 'Paired before' }]], cur);
+        assert.equal(rows[0].subjectId, '');                                   // not matched to Programming 1, not even by an old pairing or by its words
+        const [r] = T.assessAll(rows, { subjects: cur, passed: p, scale: 'one_is_highest' });
+        assert.equal(r.group, 'cannot'); assert.equal(r.have.code, 'CC-COMPROG12'); assert.match(r.why, /^Already passed here: CC-COMPROG12/);
+    });
+    test('cropRect cuts the row with a little air, inside the page, and gives nothing for nonsense', () => {
+        const c = T.cropRect([400, 100, 440, 900], 2000, 1000);
+        assert.equal(c.sx, 176); assert.equal(c.sw, 1648); assert.equal(c.sy, 392); assert.equal(c.sh, 56);    // 12/1000 of the width and 20% of the row height as air
+        assert.equal(c.w, 1000); assert.equal(c.h, Math.round(56 * 1000 / 1648));
+        const edge = T.cropRect([0, 0, 30, 1000], 800, 600);
+        assert.equal(edge.sx, 0); assert.ok(edge.sx + edge.sw <= 800 && edge.sy + edge.sh <= 600);
+        for (const bad of [null, [1, 2, 3], [30, 0, 10, 900], [0, 0, 30, 900]].slice(0, 3)) assert.equal(T.cropRect(bad, 800, 600), null);
+        assert.equal(T.cropRect([10, 10, 30, 900], 0, 600), null);
+    });
+    test('tally counts each line once: credited, to check, already on record, cannot', () => {
+        const n = T.tally([{ group: 'can' }, { group: 'check' }, { group: 'check' }, { group: 'cannot', have: { code: 'X' } }, { group: 'cannot' }, { group: 'cannot' }]);
+        assert.deepEqual(n, { total: 6, can: 1, check: 2, have: 1, none: 2 });
+    });
+    test('the page sends the passed subjects, shows the crop and the summary, and the server files use the list', () => {
+        const src = read('shared/js/records/torscan.js');
+        assert.match(src, /passed: passed\(\)\.map/); assert.match(src, /class="ts-proof"/); assert.match(src, /class="ts-summary"/);
+        for (const f of ['supabase/functions/analyze-tor/index.ts', 'scripts/local-app.mjs']) { const s = read(f); assert.match(s, /cleanPassed\(passed\)/); assert.match(s, /promptFor\(list, had\)/); assert.match(s, /readAnswer\(textOf\(call\.data\), list, had\)/); }
+    });
+});
+
+describe('an Approve that cannot apply says why, next to the line', () => {
+    const src = read('shared/js/records/torscan.js');
+    test('the button is not dead: a line without a subject, with an unconfirmed grade, or whose subject is taken gives a note', () => {
+        assert.ok(!/ disabled title="Say first whether the grade is a pass"/.test(src));           // a disabled button swallows the click
+        assert.equal((src.match(/aria-disabled="true" title="Say first whether the grade is a pass"/g) ?? []).length, 2);
+        for (const t of [/Choose the subject it counts for first/, /grade is not confirmed as a pass yet/, /A subject can be credited once: reject that line first/]) assert.match(src, t);
+        assert.match(src, /class="ts-why ts-stop" role="alert"/); assert.match(src, /row\.note = '';/);
+        assert.match(read('shared/css/torscan.css'), /\.ts-yes\[aria-disabled="true"\]/);
+    });
+});
+
+describe('an approved or rejected line is view-only until it is reviewed', () => {
+    const src = read('shared/js/records/torscan.js');
+    test('the tag replaces the toggle, Review opens it, Undo is inside, and Approved does not toggle off', () => {
+        assert.match(src, /const doneTag = \(r\) =>/); assert.match(src, /data-ts="undo"/);
+        assert.match(src, /k === 'undo'\) \{ if \(!row\) return; row\.asking = false; row\.decision = null; \}/);
+        assert.ok(!/row\.decision = row\.decision === 'approved\x27 \? null : 'approved'/.test(src));            // the old toggle
+        assert.match(src, /row\.decision = 'approved'; row\.open = false;/);
+        assert.match(src, /nothing is saved until you press Credit/);
+        assert.match(read('shared/css/torscan.css'), /\.ts-done\.approved/);
+    });
+});
+
+describe('a decided line is one row until it is opened', () => {
+    test('the closed card is a single compact row with the tag and a Review button', () => {
+        const src = read('shared/js/records/torscan.js');
+        assert.match(src, /if \(locked && !r\.open\) \{/); assert.match(src, /class="ts-card ts-compact \$\{r\.decision\}"/); assert.match(src, /class="ts-mini"/);
+        const css = read('shared/css/torscan.css');
+        assert.match(css, /\.ts-mini \{ display: grid; grid-template-columns:/); assert.match(css, /\.ts-mini-old b, \.ts-mini-new b \{[^}]*text-overflow: ellipsis/); assert.match(css, /\.ts-pill \{/);
+        assert.match(src, /class="ts-mini-old"/); assert.match(src, /class="ts-mini-new"/); assert.match(src, /class="ts-mini-meta"/);
+    });
+});
+
+describe('a spreadsheet line that names our own subject code', () => {
+    test('the same code is enough when the file has no titles', () => {
+        const s = { id: 1, code: 'IT 101', title: 'Intro to Computing', units: 3, lab_units: 0 };
+        const r = T.assessAll([{ code: 'IT-101', title: 'IT-101', noTitle: true, fromSheet: true, grade: '1.5', gradeText: '1.5', units: null, subjectId: '1', suggested: true, matches: [], clear: true }], { subjects: [s], scale: 'one_is_highest', passed: [] })[0];
+        assert.equal(r.level, 'strong'); assert.equal(r.group, 'can');
+        assert.ok(r.checks.some((c) => /same \(the file has no titles\)/.test(c.text)));
+    });
+});
+
+describe('a spreadsheet line with no units', () => {
+    const s = { id: 1, code: 'IT 101', title: 'Intro to Computing', units: 3, lab_units: 0 };
+    const run = (units) => T.assessAll([{ code: 'IT-101', title: 'Intro to Computing', fromSheet: true, grade: '1.5', gradeText: '1.5', units, subjectId: '1', matches: [], clear: true }], { subjects: [s], scale: 'one_is_highest', passed: [] })[0];
+    test('takes the units of the curriculum subject, and says so', () => {
+        const r = run(null);
+        assert.equal(r.units, 3); assert.ok(r.checks.some((c) => /no units for this line: the 3 units of IT 101/.test(c.text)));
+        assert.ok(!r.checks.some((c) => c.mark === 'warn'));
+    });
+    test('units that are in the file are kept and still compared', () => {
+        const r = run(2);
+        assert.equal(r.units, 2); assert.ok(r.checks.some((c) => /Fewer units: 2 there, 3 here/.test(c.text)));
+    });
+    test('a photo line with no units still warns', () => {
+        const r = T.assessAll([{ code: 'IT 101', title: 'Intro to Computing', grade: '1.5', gradeText: '1.5', units: null, subjectId: '1', matches: [], clear: true }], { subjects: [s], scale: 'one_is_highest', passed: [] })[0];
+        assert.ok(r.checks.some((c) => /units could not be read/.test(c.text)));
     });
 });

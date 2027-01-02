@@ -18,7 +18,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUSY_MESSAGE, callGeminiHedged, DEFAULT_MODELS } from '../supabase/functions/_shared/geminicall.mjs';
-import { checkFiles, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
+import { checkFiles, cleanPassed, cleanSubjects, failureMessage, MAX_BASE64_CHARS, promptFor, readAnswer, textOf, worth } from '../supabase/functions/_shared/torjudge.mjs';
 import { readWithWindows, WORDING } from './localreader/windowsreader.mjs';
 
 const GEMINI = process.argv.includes('--gemini');
@@ -46,10 +46,11 @@ async function scan(req) {
         if (size > MAX_BASE64_CHARS + 500_000) return [413, { error: 'Those files are too large together. Send fewer pages at a time.' }];
         parts.push(chunk);
     }
-    const { files, subjects } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const { files, subjects, passed } = JSON.parse(Buffer.concat(parts).toString('utf8'));
     const bad = checkFiles(files);
     if (bad) return [400, { error: bad }];
     const list = cleanSubjects(subjects);
+    const had = cleanPassed(passed);
     if (!list.length) return [400, { error: 'This student has no subjects left to credit.' }];
     if (!GEMINI) {
         const [status, answer] = await readWithWindows(files, list);
@@ -57,9 +58,9 @@ async function scan(req) {
         return [status, answer];
     }
     const call = await callGeminiHedged({
-        apiKey: key, models: MODELS, deadlineMs: 140_000, accept: (data) => worth(data, list),
+        apiKey: key, models: MODELS, deadlineMs: 140_000, accept: (data) => worth(data, list, had),
         body: {
-            contents: [{ parts: [...files.flatMap((f, i) => [{ text: `File ${i + 1}:` }, { inline_data: { mime_type: f.mimeType, data: f.data } }]), { text: promptFor(list) }] }],
+            contents: [{ parts: [...files.flatMap((f, i) => [{ text: `File ${i + 1}:` }, { inline_data: { mime_type: f.mimeType, data: f.data } }]), { text: promptFor(list, had) }] }],
             generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 32768 },
         },
     });
@@ -67,7 +68,7 @@ async function scan(req) {
         console.error('Scan failed:', call.detail);
         return [call.busy ? 503 : 502, { error: failureMessage(call, BUSY_MESSAGE) }];
     }
-    const { ok, ...answer } = readAnswer(textOf(call.data), list);
+    const { ok, ...answer } = readAnswer(textOf(call.data), list, had);
     console.log(`Scan answered by ${call.model}; lines: ${answer.lines?.length ?? 0}`);       // never what was read
     return [ok ? 200 : 422, answer];
 }
